@@ -56,3 +56,9 @@ it("passes only settings values and server time across the client boundary", asy
 	expect(element.props.now).toBeLessThanOrEqual(Date.now())
 	expect(element.props.season).not.toHaveProperty("arcs")
 })
+
+it("passes a cleared schedule through after a reset refresh", async () => {
+	vi.mocked(getSeason).mockResolvedValue({ ...season, start: null, end: null })
+	const element = await SettingsPage(props)
+	expect(element.props.season).toMatchObject({ start: null, end: null })
+})

@@ -4,15 +4,19 @@ import { requireAdmin } from "@/lib/auth/guards"
 import { collections } from "@/lib/db/collections"
 import * as seasons from "@/lib/db/seasons"
 import type { Season } from "@/lib/domain/schemas"
-import { boardChannel, publish, seasonChannel } from "@/lib/events/bus"
+import { boardChannel, publish, seasonChannel, teamChannel } from "@/lib/events/bus"
+import { publishLivePositions } from "@/lib/events/live-positions"
+import { clearTeamFixes } from "@/lib/game/location-fixes"
 import { useTestDb } from "@/test/db"
-import { endSeason, setSeasonRegistration, shiftSeasonEnd, startSeasonNow } from "./live-actions"
+import { endSeason, resetSeasonAction, setSeasonRegistration, shiftSeasonEnd, startSeasonNow } from "./live-actions"
 
 vi.mock("@/lib/auth/guards", () => ({ requireAdmin: vi.fn() }))
 vi.mock("@/lib/events/bus", async (original) => ({
 	...(await original<typeof import("@/lib/events/bus")>()),
 	publish: vi.fn(),
 }))
+vi.mock("@/lib/events/live-positions", () => ({ publishLivePositions: vi.fn() }))
+vi.mock("@/lib/game/location-fixes", () => ({ clearTeamFixes: vi.fn() }))
 
 useTestDb()
 const now = new Date("2026-10-24T16:00:00Z")
@@ -24,6 +28,8 @@ beforeEach(async () => {
 	await (await collections()).seasons.deleteMany({})
 	vi.mocked(requireAdmin).mockReset().mockResolvedValue({ _id: "admin", name: "admin", passwordHash: "hash" })
 	vi.mocked(publish).mockClear()
+	vi.mocked(publishLivePositions).mockClear()
+	vi.mocked(clearTeamFixes).mockClear()
 })
 
 afterEach(() => vi.useRealTimers())
@@ -222,5 +228,50 @@ describe("live actions", () => {
 		vi.spyOn(seasons, "setRegistrationOpen").mockRejectedValueOnce(error)
 		await expect(setSeasonRegistration(season._id, true)).rejects.toBe(error)
 		expect(publish).not.toHaveBeenCalled()
+	})
+
+	it("guards reset before reading or writing", async () => {
+		vi.mocked(requireAdmin).mockImplementationOnce(async () => redirect("/login"))
+		const reset = vi.spyOn(seasons, "resetSeason")
+		await expect(resetSeasonAction("s1")).rejects.toMatchObject({ digest: expect.stringContaining("NEXT_REDIRECT") })
+		expect(reset).not.toHaveBeenCalled()
+		expect(clearTeamFixes).not.toHaveBeenCalled()
+		expect(publish).not.toHaveBeenCalled()
+		expect(publishLivePositions).not.toHaveBeenCalled()
+	})
+
+	it("validates reset ids and publishes nothing for missing seasons", async () => {
+		const reset = vi.spyOn(seasons, "resetSeason")
+		expect(await resetSeasonAction("")).toEqual({ ok: false, error: "Invalid value." })
+		expect(await resetSeasonAction("missing")).toEqual({ ok: false, error: "Season missing not found" })
+		expect(reset).toHaveBeenCalledOnce()
+		expect(clearTeamFixes).not.toHaveBeenCalled()
+		expect(publish).not.toHaveBeenCalled()
+		expect(publishLivePositions).not.toHaveBeenCalled()
+	})
+
+	it.each(["End the game first.", "The game hasn't started."])(
+		"returns reset refusal %s without publishing",
+		async (message) => {
+			vi.spyOn(seasons, "resetSeason").mockRejectedValueOnce(new Error(message))
+			expect(await resetSeasonAction("s1")).toEqual({ ok: false, error: message })
+			expect(clearTeamFixes).not.toHaveBeenCalled()
+			expect(publish).not.toHaveBeenCalled()
+			expect(publishLivePositions).not.toHaveBeenCalled()
+		},
+	)
+
+	it("clears every reset team's fixes and publishes all reset channels", async () => {
+		vi.spyOn(seasons, "resetSeason").mockResolvedValueOnce(["team-1", "team-2"])
+		expect(await resetSeasonAction("s1")).toEqual({ ok: true })
+		expect(seasons.resetSeason).toHaveBeenCalledWith("s1", now)
+		expect(vi.mocked(clearTeamFixes).mock.calls).toEqual([["team-1"], ["team-2"]])
+		expect(vi.mocked(publish).mock.calls).toEqual([
+			[teamChannel("team-1")],
+			[teamChannel("team-2")],
+			[seasonChannel("s1")],
+			[boardChannel],
+		])
+		expect(publishLivePositions).toHaveBeenCalledWith("s1")
 	})
 })
