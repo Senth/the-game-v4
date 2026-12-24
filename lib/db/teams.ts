@@ -34,6 +34,16 @@ export async function getTeam(id: string): Promise<Team | null> {
 	return (await collections()).teams.findOne({ _id: id })
 }
 
+export async function claimPendingFinish(seasonId: string, teamId: string, now: Date): Promise<boolean> {
+	return withSeasonStructure(seasonId, async () => {
+		await finishSeasonStructure(seasonId)
+		const team = await getTeam(teamId)
+		if (team?.seasonId !== seasonId || !team.completed || team.finisherBonusApplied !== false) return false
+		await claimFinish(seasonId, teamId, now)
+		return true
+	})
+}
+
 export async function listTeams(seasonId: string): Promise<Team[]> {
 	return (await collections()).teams.find({ seasonId }).toArray()
 }
@@ -108,11 +118,13 @@ export async function fillQuestOrders(
 	season: Season,
 	teams: readonly Team[],
 	random: () => number = Math.random,
+	now = new Date(),
 ): Promise<boolean> {
 	return withSeasonStructure(season._id, async () => {
 		await finishSeasonStructure(season._id)
 		const current = await (await collections()).seasons.findOne({ _id: season._id })
-		if (!current || !playableArcs(current).some((arc) => arc.quests.length > 0)) return false
+		if (!current?.start || current.start > now || !playableArcs(current).some((arc) => arc.quests.length > 0))
+			return false
 		const operations = teams
 			.filter((team) => team.seasonId === season._id && team.questOrder.length === 0 && team.progress.length === 0)
 			.map((team) => ({

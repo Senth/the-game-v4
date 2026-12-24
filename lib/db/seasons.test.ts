@@ -1,9 +1,11 @@
 import { Collection } from "mongodb"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import * as assetRelease from "@/lib/assets/release"
 import { scheduleWindow, startNowWindow } from "@/lib/domain/admin-seasons"
 import type { Quest, SeasonInput } from "@/lib/domain/schemas"
 import { useTestDb } from "@/test/db"
 import { collections, NotFoundError } from "./collections"
+import { ensurePhone, listTeamPhones } from "./phones"
 import {
 	createSeason,
 	getSeason,
@@ -11,6 +13,7 @@ import {
 	listSeasons,
 	patchSeasonList,
 	RegistrationConflictError,
+	resetSeason,
 	SeasonOverlapError,
 	StaleWindowError,
 	setQuestAsset,
@@ -655,5 +658,182 @@ describe("season window writes", () => {
 		}
 		await expect(setSeasonLength("missing", 60, now)).rejects.toThrow(NotFoundError)
 		expect(await getSeason(season._id)).toEqual(season)
+	})
+})
+
+describe("resetSeason", () => {
+	const now = new Date("2026-10-24T17:00:00Z")
+	const start = new Date(now.getTime() - 3_600_000)
+	const future = new Date(now.getTime() + 300_000)
+	const ended = { start, end: now }
+	const empty = { start: null, end: null }
+	const resetProgress = { questOrder: [], questIndex: 0, progress: [], score: 0, completed: false }
+
+	beforeEach(async () => {
+		await (await collections()).seasons.deleteMany({})
+	})
+
+	function played(seasonId: string, name = "Owls") {
+		return createTeam({
+			seasonId,
+			name,
+			passwordHash: "hash",
+			questOrder: ["q1"],
+			questIndex: 1,
+			completed: true,
+			reachedAt: now,
+			score: 55,
+			finisherBonusApplied: true,
+			progress: [
+				{
+					questId: "q1",
+					solvedAt: now,
+					pointsEarned: 5,
+					hintsRevealed: [{ hintId: "q1-h1", text: "First", points: 5, revealedAt: start }],
+					puzzle: { version: 4, spots: [{ cell: 0 }, { cell: 1 }, { cell: 2 }, { cell: 3 }] },
+				},
+			],
+		})
+	}
+
+	it("clears every team's progress and hidden flags, keeping settings, content, logins and phones", async () => {
+		const arcs = [
+			{
+				id: "a1",
+				title: "Puzzle arc",
+				shuffleQuests: true,
+				quests: [
+					{
+						...quest("q1"),
+						content: "Solve this",
+						assetPath: "/assets/puzzle.png",
+						puzzle: { rows: 2, cols: 2, showFull: false },
+						points: 10,
+						answers: ["done"],
+					},
+					quest("q2"),
+				],
+			},
+			{ id: "a2", title: "Empty arc", shuffleQuests: false, quests: [] },
+		]
+		const season = await createSeason({
+			...seasonInput(),
+			...ended,
+			arcs,
+			shuffleArcs: true,
+			finisherBonuses: [50, 20],
+			mapArea: { lat: 59.33, lng: 18.06, zoom: 12 },
+		})
+		const first = await played(season._id)
+		const second = await played(season._id, "Foxes")
+		const { phone } = await ensurePhone(first._id, crypto.randomUUID(), start)
+		await setRegistrationOpen(season._id, true, start)
+		await setSeasonField(season._id, { arcId: "a1", questId: "q2", field: "hidden" }, true)
+		await setSeasonField(season._id, { arcId: "a1", questId: "q1", field: "hidden" }, false)
+		await setSeasonField(season._id, { field: "finishers" }, [{ teamId: first._id, place: 1, points: 50, at: now }])
+		const other = await createSeason(seasonInput())
+		const otherTeam = await played(other._id)
+
+		expect((await resetSeason(season._id, now)).sort()).toEqual([first._id, second._id].sort())
+		expect(await getSeason(season._id)).toStrictEqual({ ...season, ...empty, registrationOpen: true })
+		for (const { _id, name, passwordHash, seasonId } of [first, second]) {
+			expect(await getTeam(_id)).toStrictEqual({ _id, name, passwordHash, seasonId, ...resetProgress })
+		}
+		expect(await listTeamPhones(first._id)).toEqual([phone])
+		expect(await getSeason(other._id)).toEqual(other)
+		expect(await getTeam(otherTeam._id)).toEqual(otherTeam)
+	})
+
+	it.each([
+		{ status: "live", start, end: future, message: "End the game first." },
+		{ status: "upcoming", start: future, end: null, message: "The game hasn't started." },
+		{ status: "unscheduled", ...empty, message: "The game hasn't started." },
+	])("refuses a $status season without changing season or team", async ({ start, end, message }) => {
+		const season = await createSeason({ ...seasonInput(), start, end })
+		const team = await played(season._id)
+		await expect(resetSeason(season._id, now)).rejects.toThrow(message)
+		expect(await getSeason(season._id)).toEqual(season)
+		expect(await getTeam(team._id)).toEqual(team)
+	})
+
+	it("reports a missing season", async () => {
+		await expect(resetSeason("missing", now)).rejects.toThrow(NotFoundError)
+	})
+
+	it("refuses a registration conflict before wiping the teams", async () => {
+		const season = await createSeason({ ...seasonInput(), ...ended })
+		await setRegistrationOpen(season._id, true, start)
+		const other = await createSeason({ ...seasonInput(), title: "Open season" })
+		await setRegistrationOpen(other._id, true, now)
+		const team = await played(season._id)
+
+		await expect(resetSeason(season._id, now)).rejects.toThrow('Registration is already open for "Open season"')
+		expect(await getSeason(season._id)).toEqual({ ...season, registrationOpen: true })
+		expect(await getTeam(team._id)).toEqual(team)
+	})
+
+	it("finishes a pending quest removal and releases its asset before wiping progress", async () => {
+		const season = await createSeason({ ...seasonInput(), ...ended, arcs: [] })
+		const team = await played(season._id)
+		const assetPath = "/assets/removed.png"
+		const { seasons } = await collections()
+		await seasons.updateOne(
+			{ _id: season._id },
+			{
+				$set: {
+					pendingStructure: {
+						target: JSON.stringify(["removeQuest", "a1", "q1"]),
+						edit: { kind: "deleteQuest", questIds: ["q1"] },
+						assetPaths: [assetPath],
+					},
+				},
+			},
+		)
+		const release = vi.spyOn(assetRelease, "releaseAsset").mockResolvedValue(undefined)
+		const wipe = vi.spyOn(Collection.prototype, "updateMany")
+		try {
+			expect(await resetSeason(season._id, now)).toEqual([team._id])
+			expect(release).toHaveBeenCalledExactlyOnceWith(assetPath)
+			expect(release).toHaveBeenCalledBefore(wipe)
+			expect(await getSeason(season._id)).toStrictEqual({ ...season, ...empty })
+		} finally {
+			release.mockRestore()
+			wipe.mockRestore()
+		}
+	})
+
+	it("can retry when the team write succeeds but the season write fails", async () => {
+		const season = await createSeason({ ...seasonInput(), ...ended })
+		const team = await played(season._id)
+		const write = vi.spyOn(Collection.prototype, "updateOne").mockRejectedValueOnce(new Error("Reset interrupted"))
+		try {
+			await expect(resetSeason(season._id, now)).rejects.toThrow("Reset interrupted")
+		} finally {
+			write.mockRestore()
+		}
+		expect(await getSeason(season._id)).toEqual(season)
+		expect(await getTeam(team._id)).toMatchObject(resetProgress)
+
+		expect(await resetSeason(season._id, now)).toEqual([team._id])
+		expect(await getSeason(season._id)).toEqual({ ...season, ...empty })
+	})
+
+	it("wins when an end extension lands between the team and season writes", async () => {
+		const season = await createSeason({ ...seasonInput(), ...ended })
+		const updateMany = Collection.prototype.updateMany
+		const write = vi.spyOn(Collection.prototype, "updateMany").mockImplementationOnce(async function (
+			this: Collection,
+			...args
+		) {
+			const result = await updateMany.apply(this, args)
+			await setSeasonWindow(season._id, ended, { start, end: future }, now)
+			return result
+		})
+		try {
+			await resetSeason(season._id, now)
+			expect(await getSeason(season._id)).toEqual({ ...season, ...empty })
+		} finally {
+			write.mockRestore()
+		}
 	})
 })

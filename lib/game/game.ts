@@ -2,11 +2,11 @@ import { cookies } from "next/headers"
 import { getPuzzleTiles } from "@/lib/assets/puzzle-tiles"
 import { readPhoneId } from "@/lib/auth/phone"
 import { sessionOptions } from "@/lib/auth/session"
-import { claimFinish } from "@/lib/db/finishers"
 import { ensurePhone, listTeamPhones, touchPhone } from "@/lib/db/phones"
 import { getSeason, listSeasons } from "@/lib/db/seasons"
 import { finishSeasonStructure, withSeasonStructure } from "@/lib/db/structural-writes"
 import {
+	claimPendingFinish,
 	editSeasonTeamOrders,
 	ensurePuzzleState,
 	fillQuestOrders,
@@ -60,7 +60,7 @@ async function fillEmptyQuestOrders(season: Season | null, teams: Team[], now: D
 	) {
 		return teams
 	}
-	if (await fillQuestOrders(season, teams)) {
+	if (await fillQuestOrders(season, teams, Math.random, now)) {
 		publish(seasonChannel(season._id))
 		publish(boardChannel)
 	}
@@ -114,13 +114,10 @@ export async function loadGame(team: Team, now = new Date()): Promise<PlayerGame
 		}
 	}
 	if (season && current.completed && current.finisherBonusApplied === false) {
-		await withSeasonStructure(season._id, async () => {
-			await finishSeasonStructure(season._id)
-			await claimFinish(season._id, current._id, now)
-		})
+		const claimed = await claimPendingFinish(season._id, current._id, now)
 		teams = await listTeams(season._id)
 		current = teams.find((candidate) => candidate._id === team._id) ?? current
-		publishTeamChange(current._id, season._id)
+		if (claimed) publishTeamChange(current._id, season._id)
 		freshSeason = await getSeason(season._id)
 	}
 	const found = await withSeasonStructure(team.seasonId, async () => {
@@ -202,7 +199,7 @@ export async function dropPuzzlePiece(
 					puzzleVersion: progress.puzzle.version,
 				}
 				if (await solveCurrentQuest(fresh._id, expected, now, pointsEarned)) {
-					if (fresh.questIndex + 1 === fresh.questOrder.length) await claimFinish(season._id, fresh._id, now)
+					if (fresh.questIndex + 1 === fresh.questOrder.length) await claimPendingFinish(season._id, fresh._id, now)
 					publishTeamChange(fresh._id, season._id)
 					return { status: "solved", pointsEarned }
 				}
@@ -307,7 +304,7 @@ export async function reportPosition(
 		if (await solveCurrentQuest(current._id, expected, now, pointsEarned)) {
 			clearTeamFixes(current._id)
 			if (found.quest.location.guidance === "map") clearPositions(current._id)
-			if (questIndex + 1 === questOrder.length) await claimFinish(season._id, current._id, now)
+			if (questIndex + 1 === questOrder.length) await claimPendingFinish(season._id, current._id, now)
 			publishTeamChange(current._id, season._id)
 			publishLivePositions(season._id)
 			return { status: "solved", pointsEarned }
@@ -353,7 +350,7 @@ export async function submitAnswer(
 				if (quest.location.guidance === "map") clearPositions(current._id)
 				publishLivePositions(season._id)
 			}
-			if (questIndex + 1 === questOrder.length) await claimFinish(season._id, current._id, now)
+			if (questIndex + 1 === questOrder.length) await claimPendingFinish(season._id, current._id, now)
 			publishTeamChange(current._id, season._id)
 			return {
 				ok: true,

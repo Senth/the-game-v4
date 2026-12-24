@@ -515,6 +515,39 @@ function checkSeasonWindow(seasons: Season[], season: Season, next: SeasonWindow
 	}
 }
 
+export async function resetSeason(seasonId: string, now: Date): Promise<string[]> {
+	return withSeasonStructure(seasonId, async () => {
+		await finishSeasonStructure(seasonId)
+		const allSeasons = await listSeasons()
+		const season = allSeasons.find((candidate) => candidate._id === seasonId)
+		if (!season) throw new NotFoundError(`Season ${seasonId} not found`)
+		const status = seasonStatus(season, now)
+		if (status === "live") throw new Error("End the game first.")
+		if (status !== "ended") throw new Error("The game hasn't started.")
+		const window = { start: null, end: null }
+		checkSeasonWindow(allSeasons, season, window, now)
+
+		const { teams, seasons } = await collections()
+		const teamIds = await teams
+			.find({ seasonId }, { projection: { _id: 1 } })
+			.map(({ _id }) => _id)
+			.toArray()
+		await teams.updateMany(
+			{ seasonId },
+			{
+				$set: { score: 0, completed: false, progress: [], questIndex: 0, questOrder: [] },
+				$unset: { reachedAt: "", finisherBonusApplied: "" },
+			},
+		)
+		const result = await seasons.updateOne(
+			{ _id: seasonId, start: { $ne: null } },
+			{ $set: { ...window, finishers: [] }, $unset: { "arcs.$[].quests.$[].hidden": "" } },
+		)
+		if (!result.matchedCount) throw new StaleWindowError(`Season ${seasonId} window changed`)
+		return teamIds
+	})
+}
+
 export async function setSeasonWindow(
 	seasonId: string,
 	expected: SeasonWindow & Partial<Pick<Season, "lengthMinutes">>,

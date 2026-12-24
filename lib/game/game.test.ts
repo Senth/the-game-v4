@@ -6,7 +6,7 @@ import { TeamPreview } from "@/components/admin/team-preview"
 import { registerTeam } from "@/lib/auth/register"
 import { sessionOptions } from "@/lib/auth/session"
 import { collections } from "@/lib/db/collections"
-import { createSeason, setRegistrationOpen, setSeasonField } from "@/lib/db/seasons"
+import { createSeason, getSeason, resetSeason, setRegistrationOpen, setSeasonField } from "@/lib/db/seasons"
 import {
 	createTeam,
 	fillQuestOrders,
@@ -94,6 +94,29 @@ beforeAll(async () => {
 })
 
 describe("loadGame", () => {
+	it("does not claim a finish when the game resets after the team read", async () => {
+		const ended = await createSeason({
+			...season,
+			_id: crypto.randomUUID(),
+			end: now,
+			finisherBonuses: [50],
+		})
+		const completed = await freshTeam({
+			seasonId: ended._id,
+			score: 10,
+			completed: true,
+			finisherBonusApplied: false,
+		})
+		vi.mocked(listTeams).mockImplementationOnce(async () => {
+			await resetSeason(ended._id, now)
+			return [completed]
+		})
+
+		expect(await loadGame(completed, now)).toMatchObject({ lifecycleState: "waiting" })
+		expect((await getSeason(ended._id))?.finishers).toEqual([])
+		expect(await getTeam(completed._id)).toMatchObject({ score: 0, completed: false })
+	})
+
 	it.each([false, true])("skips a missing current quest during the season/team write gap, last=%s", async (last) => {
 		const gapSeason = await createSeason({
 			...season,

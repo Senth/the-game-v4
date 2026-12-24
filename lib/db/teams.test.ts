@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { Season, Team } from "@/lib/domain/schemas"
 import { useTestDb } from "@/test/db"
 import { collections, NotFoundError } from "./collections"
+import { resetSeason, setSeasonWindow } from "./seasons"
 import {
 	countTeams,
 	createTeam,
@@ -230,14 +231,16 @@ describe("teams", () => {
 })
 
 describe("fillQuestOrders", () => {
+	const now = new Date()
+
 	function season(): Season {
 		return {
 			finisherBonuses: [],
 			finishers: [],
 			_id: crypto.randomUUID(),
 			title: "Order fill",
-			start: new Date("2026-10-24T17:00:00Z"),
-			end: new Date("2026-10-24T18:00:00Z"),
+			start: new Date(now.getTime() - 3_600_000),
+			end: now,
 			lengthMinutes: 60,
 			defaultQuestPoints: null,
 			registrationOpen: false,
@@ -303,6 +306,24 @@ describe("fillQuestOrders", () => {
 		expect(await fillQuestOrders(input, [ordered, progressed, other])).toBe(false)
 		expect(await fillQuestOrders(input, [{ ...other, seasonId: input._id }])).toBe(false)
 		expect(await Promise.all([getTeam(ordered._id), getTeam(progressed._id), getTeam(other._id)])).toEqual(before)
+	})
+
+	it.each(["unscheduled", "upcoming"])("does not fill from before the reset when the season is %s", async (status) => {
+		const input = season()
+		await (await collections()).seasons.insertOne(input)
+		const ninjas = await createTeam(team("Ninjas", input._id))
+		await resetSeason(input._id, now)
+		if (status === "upcoming") {
+			await setSeasonWindow(
+				input._id,
+				{ start: null, end: null },
+				{ start: new Date(now.getTime() + 3_600_000), end: null },
+				now,
+			)
+		}
+
+		expect(await fillQuestOrders(input, [ninjas], Math.random, now)).toBe(false)
+		expect(await getTeam(ninjas._id)).toEqual(ninjas)
 	})
 
 	it("writes nothing for an empty season or an empty team list", async () => {

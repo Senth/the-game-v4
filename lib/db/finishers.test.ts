@@ -8,7 +8,7 @@ import { loadGame, submitAnswer } from "@/lib/game/game"
 import { useTestDb } from "@/test/db"
 import { collections } from "./collections"
 import { claimFinish } from "./finishers"
-import { createSeason, getSeason, removeQuest, setSeasonField } from "./seasons"
+import { createSeason, getSeason, removeQuest, resetSeason, setSeasonField, setSeasonWindow } from "./seasons"
 import { createTeam, deleteTeam, getTeam } from "./teams"
 
 useTestDb()
@@ -112,6 +112,39 @@ describe("claimFinish", () => {
 		expect(await loadGame(team, now)).toMatchObject({ lifecycleState: "completed", score: 67 })
 		expect((await getSeason(season._id))?.finishers).toHaveLength(1)
 	})
+
+	it("builds fresh orders and awards fresh finisher places after a reset and new start", async () => {
+		const season = await setup()
+		const first = await playing(season._id)
+		const second = await playing(season._id)
+		await submitAnswer(first, "last", "answer", now)
+		const start = new Date(now.getTime() + 3_600_000)
+		await resetSeason(season._id, start)
+		await setSeasonWindow(
+			season._id,
+			{ start: null, end: null },
+			{ start, end: new Date(start.getTime() + 3_600_000) },
+			start,
+		)
+
+		for (const [team, bonus] of [
+			[second, 50],
+			[first, 20],
+		] as const) {
+			expect(await loadGame(team, start)).toMatchObject({ lifecycleState: "running", quest: { id: "last" }, score: 0 })
+			const fresh = await getTeam(team._id)
+			if (!fresh) throw new Error("Missing reset team")
+			expect(fresh.questOrder).toEqual(["last"])
+			expect(await submitAnswer(fresh, "last", "answer", start)).toMatchObject({
+				ok: true,
+				correct: true,
+				pointsEarned: 10,
+				game: { lifecycleState: "completed", score: 10 + bonus },
+			})
+		}
+		expect((await getSeason(season._id))?.finishers.map(({ teamId }) => teamId)).toEqual([second._id, first._id])
+	})
+
 	it.each([false, true])("claims removal completions in arrival order, read repair=%s", async (repair) => {
 		const season = await setup()
 		const later = await playing(season._id, now)

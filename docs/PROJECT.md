@@ -38,7 +38,7 @@ Rules live in code and tests. This file holds only what they can't show.
 - Every solve uses `solveCurrentQuest`, awarding score once and a finisher place only on completion, even on retries.
 - Hint penalties charge on solve from snapshots taken at reveal. Hint edits never rewrite history.
 - Quest earnings floor at 0. Team score has no floor.
-- Awarded finisher points freeze. A deleted team keeps its place.
+- Awarded finisher points freeze until the season is reset. A deleted team keeps its place until then.
 
 ## Operations
 
