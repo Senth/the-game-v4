@@ -138,7 +138,7 @@ export function PuzzleBoard({
 				data-piece={piece.id}
 				role="img"
 				aria-label="Puzzle piece"
-				className={`absolute bg-cover ${lifted ? "z-30 ring-2 ring-accent shadow-2xl motion-safe:scale-110 cursor-grabbing" : "cell" in piece.spot ? "" : "rounded-sm shadow-md"} ${!inert && !saving ? "cursor-grab" : ""}`}
+				className={`absolute bg-cover ${!inert ? "touch-none" : ""} ${lifted ? "z-30 ring-2 ring-accent shadow-2xl motion-safe:scale-110 cursor-grabbing" : "cell" in piece.spot ? "" : "rounded-sm shadow-md"} ${!inert && !saving ? "cursor-grab" : ""}`}
 				style={{ ...style, backgroundImage: `url("/api/puzzle/${questId}/${piece.id}${puzzle.tileQuery ?? ""}")` }}
 			/>
 		)
@@ -194,7 +194,7 @@ export function PuzzleBoard({
 				role="application"
 				aria-label="Puzzle board"
 				inert={inert}
-				className={`relative grid select-none gap-2 ${preview ? "" : "touch-none"}`}
+				className="relative grid select-none gap-2"
 				onPointerDown={lift}
 				onPointerMove={(event) => {
 					if (drag?.pointerId === event.pointerId) setDrag({ ...drag, x: event.clientX, y: event.clientY })

@@ -58,6 +58,7 @@ function render(overrides: Partial<Parameters<typeof PuzzleBoard>[0]> = {}) {
 }
 function area(tree: ReactNode) {
 	return find(tree, (node) => node.props.role === "application").props as unknown as {
+		className: string
 		onPointerDown: (event: PointerEvent<HTMLDivElement>) => void
 		onPointerMove: (event: PointerEvent<HTMLDivElement>) => void
 		onPointerUp: (event: PointerEvent<HTMLDivElement>) => Promise<void>
@@ -80,6 +81,9 @@ function event(x: number, y: number) {
 		},
 	} as unknown as PointerEvent<HTMLDivElement>
 }
+function backgroundEvent(x: number, y: number) {
+	return { ...event(x, y), target: { closest: () => null } } as unknown as PointerEvent<HTMLDivElement>
+}
 beforeEach(() => {
 	hooks.states = []
 	hooks.refs = []
@@ -91,6 +95,27 @@ beforeEach(() => {
 		},
 	}
 	hooks.refs[1] = { current: { getBoundingClientRect: () => ({ left: 0, top: 108, width: 200, height: 100 }) } }
+})
+
+it("restricts touch actions to pieces on a live board", () => {
+	const tree = render()
+	const html = renderToStaticMarkup(tree)
+	const pieceElements = html.match(/<div data-piece="[^"]+"[^>]*>/g) ?? []
+	expect(area(tree).className).not.toContain("touch-none")
+	expect(pieceElements).toHaveLength(puzzle.pieces.length)
+	for (const element of pieceElements) expect(element).toContain("touch-none")
+})
+
+it("keeps touch actions enabled across preview and solved boards", () => {
+	expect(renderToStaticMarkup(render({ preview: true }))).not.toContain("touch-none")
+	expect(renderToStaticMarkup(render({ complete: 15 }))).not.toContain("touch-none")
+})
+
+it("does not capture a pointer or start a drag from the board background", () => {
+	const down = backgroundEvent(20, 130)
+	area(render()).onPointerDown(down)
+	expect(down.currentTarget.setPointerCapture).not.toHaveBeenCalled()
+	expect(hooks.states[2]).toBeNull()
 })
 
 it("lifts with pointer capture and marks nearest cell using the piece center", () => {
