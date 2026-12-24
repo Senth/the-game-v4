@@ -55,7 +55,12 @@ export function actionFailure(error: unknown, now: Date): Extract<ActionResult, 
 		error instanceof QuestNotReadyError ||
 		error instanceof StaleWindowError ||
 		(error instanceof Error &&
-			["Set at start. Use −5 / +5 min while live.", "Not saved, retry"].includes(error.message))
+			[
+				"Set at start. Use −5 / +5 min while live.",
+				"End the game first.",
+				"The game hasn't started.",
+				"Not saved, retry",
+			].includes(error.message))
 	) {
 		return { ok: false, error: error.message }
 	}

@@ -2,11 +2,11 @@ import { cookies } from "next/headers"
 import { getPuzzleTiles } from "@/lib/assets/puzzle-tiles"
 import { readPhoneId } from "@/lib/auth/phone"
 import { sessionOptions } from "@/lib/auth/session"
-import { claimFinish } from "@/lib/db/finishers"
 import { ensurePhone, listTeamPhones, touchPhone } from "@/lib/db/phones"
 import { getSeason, listSeasons } from "@/lib/db/seasons"
 import { finishSeasonStructure, withSeasonStructure } from "@/lib/db/structural-writes"
 import {
+	claimPendingFinish,
 	editSeasonTeamOrders,
 	ensurePuzzleState,
 	fillQuestOrders,
@@ -60,7 +60,7 @@ async function fillEmptyQuestOrders(season: Season | null, teams: Team[], now: D
 	) {
 		return teams
 	}
-	if (await fillQuestOrders(season, teams)) {
+	if (await fillQuestOrders(season, teams, Math.random, now)) {
 		publish(seasonChannel(season._id))
 		publish(boardChannel)
 	}
@@ -114,13 +114,10 @@ export async function loadGame(team: Team, now = new Date()): Promise<PlayerGame
 		}
 	}
 	if (season && current.completed && current.finisherBonusApplied === false) {
-		await withSeasonStructure(season._id, async () => {
-			await finishSeasonStructure(season._id)
-			await claimFinish(season._id, current._id, now)
-		})
+		const claimed = await claimPendingFinish(current, now)
 		teams = await listTeams(season._id)
 		current = teams.find((candidate) => candidate._id === team._id) ?? current
-		publishTeamChange(current._id, season._id)
+		if (claimed) publishTeamChange(current._id, season._id)
 		freshSeason = await getSeason(season._id)
 	}
 	const found = await withSeasonStructure(team.seasonId, async () => {
@@ -132,7 +129,7 @@ export async function loadGame(team: Team, now = new Date()): Promise<PlayerGame
 		if (found?.quest.puzzle && found.quest.assetPath && !found.progress?.puzzle) {
 			await ensurePuzzleState(
 				current._id,
-				{ questId: found.quest.id, questIndex: current.questIndex },
+				{ questId: found.quest.id, questIndex: current.questIndex, resetId: current.resetId },
 				{
 					version: 0,
 					spots: randomSpread(found.quest.puzzle.rows * found.quest.puzzle.cols),
@@ -176,7 +173,13 @@ export async function dropPuzzlePiece(
 	const season = await getSeason(team.seasonId)
 	for (let attempt = 0; attempt <= solveRetries; attempt++) {
 		const current = await getTeam(team._id)
-		if (!current || current.seasonId !== team.seasonId || !season || lifecycleState(season, current, now) !== "running")
+		if (
+			!current ||
+			current.seasonId !== team.seasonId ||
+			current.resetId !== team.resetId ||
+			!season ||
+			lifecycleState(season, current, now) !== "running"
+		)
 			return { status: "stale" }
 		const found = currentQuest(season, current)
 		if (found?.quest.id !== questId || !found.quest.puzzle || !found.quest.assetPath || !found.progress?.puzzle)
@@ -186,23 +189,31 @@ export async function dropPuzzlePiece(
 		const index = ids.indexOf(pieceId)
 		if (index < 0 || ("cell" in parsed.data && parsed.data.cell >= rows * cols)) return { status: "stale" }
 		const state = dropPiece(found.progress.puzzle, index, parsed.data)
-		if (!(await writePuzzleDrop(current._id, { questId, questIndex: current.questIndex }, state))) continue
+		const expectedQuest = { questId, questIndex: current.questIndex, resetId: current.resetId }
+		if (!(await writePuzzleDrop(current._id, expectedQuest, state))) continue
 		if (isSolved(state)) {
 			for (let retry = 0; retry <= solveRetries; retry++) {
 				const fresh = await getTeam(team._id)
 				const progress = fresh?.progress.find((entry) => entry.questId === questId)
-				if (!fresh || fresh.questOrder[fresh.questIndex] !== questId || !progress?.puzzle || !isSolved(progress.puzzle))
+				if (
+					!fresh ||
+					fresh.resetId !== current.resetId ||
+					fresh.questOrder[fresh.questIndex] !== questId ||
+					!progress?.puzzle ||
+					!isSolved(progress.puzzle)
+				)
 					break
 				const pointsEarned = scoreForSolve(found.quest, progress, now.getTime() - arrivalTime(fresh, season).getTime())
 				const expected = {
 					questId,
 					questIndex: fresh.questIndex,
+					resetId: fresh.resetId,
 					orderLength: fresh.questOrder.length,
 					hintCount: progress.hintsRevealed.length,
 					puzzleVersion: progress.puzzle.version,
 				}
 				if (await solveCurrentQuest(fresh._id, expected, now, pointsEarned)) {
-					if (fresh.questIndex + 1 === fresh.questOrder.length) await claimFinish(season._id, fresh._id, now)
+					if (fresh.questIndex + 1 === fresh.questOrder.length) await claimPendingFinish(fresh, now)
 					publishTeamChange(fresh._id, season._id)
 					return { status: "solved", pointsEarned }
 				}
@@ -267,7 +278,13 @@ export async function reportPosition(
 	for (let attempt = 0; attempt <= solveRetries; attempt++) {
 		const [season, current] = await Promise.all([getSeason(team.seasonId), getTeam(team._id)])
 		if (version !== teamFixesVersion(team._id)) return { status: "stop" }
-		if (!season || !current || current.seasonId !== team.seasonId || lifecycleState(season, current, now) !== "running")
+		if (
+			!season ||
+			!current ||
+			current.seasonId !== team.seasonId ||
+			current.resetId !== team.resetId ||
+			lifecycleState(season, current, now) !== "running"
+		)
 			return { status: "stop" }
 		const found = currentQuest(season, current)
 		if (found?.quest.id !== questId || !found.quest.location) return { status: "stop" }
@@ -300,6 +317,7 @@ export async function reportPosition(
 		const expected = {
 			questIndex,
 			questId,
+			resetId: current.resetId,
 			orderLength: questOrder.length,
 			hintCount: hintsRevealed.length,
 			location: found.quest.location,
@@ -307,7 +325,7 @@ export async function reportPosition(
 		if (await solveCurrentQuest(current._id, expected, now, pointsEarned)) {
 			clearTeamFixes(current._id)
 			if (found.quest.location.guidance === "map") clearPositions(current._id)
-			if (questIndex + 1 === questOrder.length) await claimFinish(season._id, current._id, now)
+			if (questIndex + 1 === questOrder.length) await claimPendingFinish(current, now)
 			publishTeamChange(current._id, season._id)
 			publishLivePositions(season._id)
 			return { status: "solved", pointsEarned }
@@ -338,6 +356,7 @@ export async function submitAnswer(
 	const season = await getSeason(team.seasonId)
 	let current: Team | null = team
 	for (let attempt = 0; attempt <= solveRetries && current; attempt++) {
+		if (current.resetId !== team.resetId) return { ok: false, reason: "stale" }
 		if (!season || lifecycleState(season, current, now) !== "running") return { ok: false, reason: "not-running" }
 		const found = currentQuest(season, current)
 		if (found?.quest.id !== questId) return { ok: false, reason: "stale" }
@@ -346,20 +365,28 @@ export async function submitAnswer(
 		const { questOrder, questIndex } = current
 		const hintsRevealed = progress?.hintsRevealed ?? []
 		const pointsEarned = scoreForSolve(quest, { hintsRevealed }, now.getTime() - arrivalTime(current, season).getTime())
-		const expected = { questIndex, questId, orderLength: questOrder.length, hintCount: hintsRevealed.length }
+		const expected = {
+			questIndex,
+			questId,
+			resetId: current.resetId,
+			orderLength: questOrder.length,
+			hintCount: hintsRevealed.length,
+		}
 		if (await solveCurrentQuest(current._id, expected, now, pointsEarned)) {
 			if (quest.location) {
 				clearTeamFixes(current._id)
 				if (quest.location.guidance === "map") clearPositions(current._id)
 				publishLivePositions(season._id)
 			}
-			if (questIndex + 1 === questOrder.length) await claimFinish(season._id, current._id, now)
+			if (questIndex + 1 === questOrder.length) await claimPendingFinish(current, now)
+			const fresh = (await getTeam(current._id)) ?? current
+			if (fresh.resetId !== current.resetId) return { ok: false, reason: "stale" }
 			publishTeamChange(current._id, season._id)
 			return {
 				ok: true,
 				correct: true,
 				pointsEarned,
-				game: await loadGame((await getTeam(current._id)) ?? current, now),
+				game: await loadGame(fresh, now),
 			}
 		}
 		current = await getTeam(team._id)
@@ -377,8 +404,9 @@ export async function revealHint(team: Team, hintId: string, now = new Date()): 
 	const { questIndex } = team
 	const questId = found.quest.id
 	const snapshot = { hintId, text: hint.text, points: hint.points, revealedAt: now }
-	const written = await revealTeamHint(team._id, { questIndex, questId }, snapshot)
+	const written = await revealTeamHint(team._id, { questIndex, questId, resetId: team.resetId }, snapshot)
 	const fresh = (await getTeam(team._id)) ?? team
+	if (fresh.resetId !== team.resetId) return { ok: false, reason: "stale" }
 	if (!written) {
 		const raced = fresh.questIndex === questIndex && isRevealed(currentQuest(season, fresh)?.progress, hintId)
 		return raced ? { ok: true, game: await loadGame(fresh, now) } : { ok: false, reason: "stale" }

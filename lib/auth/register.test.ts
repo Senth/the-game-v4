@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it, vi } from "vitest"
-import { createSeason, setRegistrationOpen } from "@/lib/db/seasons"
+import { createSeason, resetSeason, setRegistrationOpen } from "@/lib/db/seasons"
 import { createTeam, listTeams } from "@/lib/db/teams"
 import { subscribe } from "@/lib/events/bus"
 import { useTestDb } from "@/test/db"
 import { verifyPassword } from "./password"
-import { registerTeam } from "./register"
+import { createSeasonTeam, registerTeam } from "./register"
 
 useTestDb()
 
@@ -135,4 +135,20 @@ describe("registerTeam", () => {
 		expect(season.mock.calls).toEqual([[{ channel: "season:open" }]])
 		expect(board.mock.calls).toEqual([[{ channel: "board" }]])
 	})
+})
+
+it("uses the cleared schedule when team creation read the season before reset", async () => {
+	const season = await createSeason({
+		title: "Played season",
+		lengthMinutes: 60,
+		start,
+		end: after,
+		shuffleArcs: false,
+		arcs: [{ id: "a", title: "Lighthouse", shuffleQuests: false, quests: [quest("a1")] }],
+	})
+	await resetSeason(season._id, after)
+	const created = await createSeasonTeam(season, "Owls", "owls", after)
+	expect(created).toMatchObject({ ok: true, team: { questOrder: [] } })
+	if (!created.ok) throw new Error(created.error)
+	expect(created.team).not.toHaveProperty("reachedAt")
 })

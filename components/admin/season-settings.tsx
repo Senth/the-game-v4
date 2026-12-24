@@ -1,5 +1,9 @@
 "use client"
 
+import { useRouter } from "next/navigation"
+import { useState } from "react"
+import { resetSeasonAction } from "@/app/admin/live-actions"
+import { labelClass } from "@/components/auth-form"
 import { seasonStatus } from "@/lib/domain/admin-seasons"
 import { defaultPlaceRadius } from "@/lib/domain/location"
 import type { Season } from "@/lib/domain/schemas"
@@ -8,6 +12,7 @@ import { AutosaveNumberField } from "./autosave-number-field"
 import { useAutosaveField } from "./autosave-provider"
 import { AutosaveSwitch } from "./autosave-switch"
 import { AutosaveInput, AutosaveTextField } from "./autosave-text-field"
+import { ConfirmDialog, outlineClass } from "./confirm-dialog"
 import { FinisherBonusRows } from "./finisher-bonus-rows"
 import { MapAreaField } from "./map-area-field"
 import { NewQuestPointsField } from "./new-quest-points-field"
@@ -53,6 +58,79 @@ export function NewPlaceRadiusField({ serverValue }: { serverValue: number }) {
 	)
 }
 
+function ResetGame({
+	seasonId,
+	status,
+	teamCount,
+}: {
+	seasonId: string
+	status: ReturnType<typeof seasonStatus>
+	teamCount: number
+}) {
+	const router = useRouter()
+	const [confirming, setConfirming] = useState(false)
+	const [pending, setPending] = useState(false)
+	const [error, setError] = useState<string | null>(null)
+
+	async function reset() {
+		if (pending) return
+		setPending(true)
+		setError(null)
+		try {
+			const result = await resetSeasonAction(seasonId)
+			if (result.ok) {
+				setConfirming(false)
+				router.refresh()
+			} else setError(result.error)
+		} catch {
+			setError("Not saved, retry")
+		} finally {
+			setPending(false)
+		}
+	}
+
+	if (!confirming && status !== "live" && status !== "ended") return null
+	return (
+		<section className="border-t border-z1 pt-5">
+			<h3 className={labelClass}>Reset game</h3>
+			<button
+				type="button"
+				className={`${outlineClass} border-pace-3`}
+				disabled={status !== "ended" || pending}
+				onClick={() => {
+					setError(null)
+					setConfirming(true)
+				}}
+			>
+				Reset game
+			</button>
+			<p className="mt-1.5 font-cond text-xs text-muted">
+				{status === "live"
+					? "End the game first."
+					: "Every team goes back to 0 points and the game to not started. Teams and quests stay."}
+			</p>
+			<ConfirmDialog
+				open={confirming}
+				title="Reset the game?"
+				body={
+					teamCount > 1
+						? `All ${teamCount} teams lose their points and quest history, and the start time is cleared. This can't be undone.`
+						: teamCount === 1
+							? "1 team loses its points and quest history, and the start time is cleared. This can't be undone."
+							: "The start time is cleared. This can't be undone."
+				}
+				confirmLabel="Reset game"
+				confirmTone="danger"
+				pending={pending}
+				closeOnConfirm={false}
+				error={error}
+				onConfirm={reset}
+				onClose={() => setConfirming(false)}
+			/>
+		</section>
+	)
+}
+
 export function SeasonSettings({
 	season,
 	teams,
@@ -77,6 +155,7 @@ export function SeasonSettings({
 			<AutosaveSwitch serverValue={season.shuffleArcs} started={started} />
 			<RegistrationSwitch seasonId={season._id} serverValue={season.registrationOpen} />
 			<FinisherBonusRows season={season} teams={teams} />
+			<ResetGame seasonId={season._id} status={status} teamCount={teams.length} />
 		</div>
 	)
 }

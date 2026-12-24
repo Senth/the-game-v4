@@ -3,7 +3,7 @@
 import { z } from "zod"
 import { requireAdmin } from "@/lib/auth/guards"
 import { NotFoundError } from "@/lib/db/collections"
-import { getSeason, setRegistrationOpen, setSeasonWindow } from "@/lib/db/seasons"
+import { getSeason, resetSeason, setRegistrationOpen, setSeasonWindow } from "@/lib/db/seasons"
 import {
 	liveControls,
 	seasonStatus,
@@ -12,7 +12,9 @@ import {
 	startNowWindow,
 } from "@/lib/domain/admin-seasons"
 import type { Season } from "@/lib/domain/schemas"
-import { boardChannel, publish, seasonChannel } from "@/lib/events/bus"
+import { boardChannel, publish, seasonChannel, teamChannel } from "@/lib/events/bus"
+import { publishLivePositions } from "@/lib/events/live-positions"
+import { clearTeamFixes } from "@/lib/game/location-fixes"
 import { type ActionResult, actionFailure } from "./action-result"
 
 const id = z.string().min(1)
@@ -73,5 +75,24 @@ export async function setSeasonRegistration(seasonId: string, open: boolean): Pr
 	}
 	publish(seasonChannel(seasonId))
 	publish(boardChannel)
+	return { ok: true }
+}
+
+export async function resetSeasonAction(seasonId: string): Promise<ActionResult> {
+	await requireAdmin()
+	const now = new Date()
+	let teamIds: string[]
+	try {
+		teamIds = await resetSeason(id.parse(seasonId), now)
+	} catch (error) {
+		return actionFailure(error, now)
+	}
+	for (const teamId of teamIds) {
+		clearTeamFixes(teamId)
+		publish(teamChannel(teamId))
+	}
+	publish(seasonChannel(seasonId))
+	publish(boardChannel)
+	publishLivePositions(seasonId)
 	return { ok: true }
 }

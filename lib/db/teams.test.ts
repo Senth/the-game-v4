@@ -1,13 +1,16 @@
 import { Collection, MongoServerError } from "mongodb"
 import { describe, expect, it, vi } from "vitest"
 import type { Season, Team } from "@/lib/domain/schemas"
+import { newArc, newQuest } from "@/lib/domain/season-tree"
 import { useTestDb } from "@/test/db"
 import { collections, NotFoundError } from "./collections"
+import { createSeason, resetSeason, setSeasonWindow } from "./seasons"
 import {
 	countTeams,
 	createTeam,
 	deleteTeam,
 	editSeasonTeamOrders,
+	ensurePuzzleState,
 	fillQuestOrders,
 	getTeam,
 	listSeasonTeams,
@@ -16,6 +19,7 @@ import {
 	revealHint,
 	setTeamField,
 	solveCurrentQuest,
+	writePuzzleDrop,
 } from "./teams"
 
 useTestDb()
@@ -168,6 +172,49 @@ describe("teams", () => {
 			expect(await getTeam(_id)).toMatchObject({ score: 80, questIndex: 2, completed: true })
 		})
 
+		it.each(["solve", "hint", "puzzle setup", "puzzle drop"] as const)(
+			"rejects a stale %s after the same quest restarts",
+			async (kind) => {
+				const now = hint.revealedAt
+				const season = await createSeason({
+					title: "Played season",
+					lengthMinutes: 60,
+					start: new Date(now.getTime() - 3_600_000),
+					end: now,
+					shuffleArcs: false,
+					arcs: [
+						{
+							...newArc(false),
+							quests: [
+								{ ...newQuest(), id: "q1" },
+								{ ...newQuest(), id: "q2" },
+							],
+						},
+					],
+				})
+				const input = await playing(season._id)
+				const puzzle = { version: 0, spots: [{ cell: 0 }, { cell: 1 }, { cell: 2 }, { cell: 3 }] }
+				await resetSeason(season._id, now)
+				await setSeasonWindow(season._id, { start: null, end: null }, { start: now, end: now }, now)
+				await setTeamField(input._id, "questOrder", input.questOrder)
+				if (kind === "puzzle drop") {
+					await setTeamField(input._id, "progress", [{ questId: "q1", puzzle, hintsRevealed: [], pointsEarned: 0 }])
+				}
+				const fresh = await getTeam(input._id)
+				if (!fresh) throw new Error("Missing reset team")
+				const write = {
+					solve: (resetId: Team["resetId"]) => solveCurrentQuest(input._id, { ...solveQ1, resetId }, now, 50),
+					hint: (resetId: Team["resetId"]) => revealHint(input._id, { ...q1, resetId }, hint),
+					"puzzle setup": (resetId: Team["resetId"]) => ensurePuzzleState(input._id, { ...q1, resetId }, puzzle),
+					"puzzle drop": (resetId: Team["resetId"]) =>
+						writePuzzleDrop(input._id, { ...q1, resetId }, { ...puzzle, version: 1 }),
+				}[kind]
+				expect(await write(input.resetId)).toBe(false)
+				expect(await getTeam(input._id)).toEqual(fresh)
+				expect(await write(fresh.resetId)).toBe(true)
+			},
+		)
+
 		it.each(["solve", "reveal"])("re-reads and retries structural writes after a concurrent %s", async (kind) => {
 			const seasonId = crypto.randomUUID()
 			const input = await playing(seasonId)
@@ -230,14 +277,16 @@ describe("teams", () => {
 })
 
 describe("fillQuestOrders", () => {
+	const now = new Date()
+
 	function season(): Season {
 		return {
 			finisherBonuses: [],
 			finishers: [],
 			_id: crypto.randomUUID(),
 			title: "Order fill",
-			start: new Date("2026-10-24T17:00:00Z"),
-			end: new Date("2026-10-24T18:00:00Z"),
+			start: new Date(now.getTime() - 3_600_000),
+			end: now,
 			lengthMinutes: 60,
 			defaultQuestPoints: null,
 			registrationOpen: false,
@@ -304,6 +353,31 @@ describe("fillQuestOrders", () => {
 		expect(await fillQuestOrders(input, [{ ...other, seasonId: input._id }])).toBe(false)
 		expect(await Promise.all([getTeam(ordered._id), getTeam(progressed._id), getTeam(other._id)])).toEqual(before)
 	})
+
+	it.each(["unscheduled", "upcoming", "restarted"])(
+		"does not fill from before the reset when the season is %s",
+		async (status) => {
+			const input = season()
+			await (await collections()).seasons.insertOne(input)
+			const ninjas = await createTeam(team("Ninjas", input._id))
+			await resetSeason(input._id, now)
+			if (status !== "unscheduled") {
+				await setSeasonWindow(
+					input._id,
+					{ start: null, end: null },
+					{
+						start: status === "upcoming" ? new Date(now.getTime() + 3_600_000) : now,
+						end: status === "upcoming" ? null : new Date(now.getTime() + 60_000),
+					},
+					now,
+				)
+			}
+
+			const fresh = await getTeam(ninjas._id)
+			expect(await fillQuestOrders(input, [ninjas], Math.random, now)).toBe(false)
+			expect(await getTeam(ninjas._id)).toEqual(fresh)
+		},
+	)
 
 	it("writes nothing for an empty season or an empty team list", async () => {
 		const input = { ...season(), arcs: [] }

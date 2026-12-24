@@ -6,7 +6,7 @@ import { TeamPreview } from "@/components/admin/team-preview"
 import { registerTeam } from "@/lib/auth/register"
 import { sessionOptions } from "@/lib/auth/session"
 import { collections } from "@/lib/db/collections"
-import { createSeason, setRegistrationOpen, setSeasonField } from "@/lib/db/seasons"
+import { createSeason, getSeason, resetSeason, setRegistrationOpen, setSeasonField } from "@/lib/db/seasons"
 import {
 	createTeam,
 	fillQuestOrders,
@@ -94,6 +94,38 @@ beforeAll(async () => {
 })
 
 describe("loadGame", () => {
+	it.each([false, true])("does not claim an old finish after reset, fresh completion=%s", async (restart) => {
+		const ended = await createSeason({
+			...season,
+			_id: crypto.randomUUID(),
+			end: now,
+			finisherBonuses: [50],
+		})
+		const completed = await freshTeam({
+			seasonId: ended._id,
+			score: 10,
+			completed: true,
+			finisherBonusApplied: false,
+		})
+		vi.mocked(listTeams).mockImplementationOnce(async () => {
+			await resetSeason(ended._id, now)
+			if (restart) {
+				await setSeasonField(ended._id, { field: "start" }, now)
+				await setTeamField(completed._id, "completed", true)
+				await setTeamField(completed._id, "finisherBonusApplied", false)
+			}
+			return [completed]
+		})
+
+		try {
+			expect(await loadGame(completed, now)).toMatchObject({ lifecycleState: restart ? "completed" : "waiting" })
+			expect((await getSeason(ended._id))?.finishers).toEqual([])
+			expect(await getTeam(completed._id)).toMatchObject({ score: 0, completed: restart })
+		} finally {
+			await (await collections()).seasons.deleteOne({ _id: ended._id })
+		}
+	})
+
 	it.each([false, true])("skips a missing current quest during the season/team write gap, last=%s", async (last) => {
 		const gapSeason = await createSeason({
 			...season,
@@ -281,6 +313,25 @@ describe("loader snapshots", () => {
 })
 
 describe("submitAnswer", () => {
+	it("does not retry an old answer against a team that has restarted the same quest", async () => {
+		const input = await createSeason({ ...season, _id: crypto.randomUUID() })
+		const team = await freshTeam({ seasonId: input._id, questOrder: [current], questIndex: 0, progress: [] })
+		vi.mocked(solveCurrentQuest).mockImplementationOnce(async () => {
+			await setSeasonField(input._id, { field: "end" }, now)
+			await resetSeason(input._id, now)
+			await setSeasonField(input._id, { field: "start" }, now)
+			await setTeamField(team._id, "questOrder", [current])
+			return false
+		})
+
+		try {
+			expect(await submitAnswer(team, current, secretAnswer(current), now)).toEqual({ ok: false, reason: "stale" })
+			expect(await getTeam(team._id)).toMatchObject({ score: 0, progress: [] })
+		} finally {
+			await (await collections()).seasons.deleteOne({ _id: input._id })
+		}
+	})
+
 	it("refreshes the admin team preview through the season channel within 1 second of a player solve", async () => {
 		const team = await freshTeam()
 		const preview = async () => {
