@@ -21,11 +21,11 @@ vi.mock("react", async (importOriginal) => ({
 }))
 vi.mock("react-dom", () => ({ createPortal: vi.fn((node: ReactNode) => node) }))
 
-type ButtonProps = { children?: ReactNode; className?: string; onClick: () => void }
+type ButtonProps = { children?: ReactNode; className?: string; disabled?: boolean; onClick: () => void }
 type DialogProps = {
 	"aria-labelledby"?: string
 	"aria-describedby"?: string
-	onCancel?: () => void
+	onCancel?: (event: { preventDefault: () => void }) => void
 	onClose?: () => void
 }
 
@@ -106,6 +106,14 @@ it("keeps async confirmation open and announces failure inside dialog", () => {
 	expect(html).toContain('role="alert"')
 	expect(html).toContain("Not saved, retry")
 	expect(html.indexOf('role="alert"')).toBeLessThan(html.indexOf("</dialog>"))
+})
+
+it("blocks Cancel and Escape while async confirmation is pending", () => {
+	const preventDefault = vi.fn()
+	const view = render({ closeOnConfirm: false, pending: true })
+	expect(view.buttons.map((button) => button.props.disabled)).toEqual([true, true])
+	view.dialog.props.onCancel?.({ preventDefault })
+	expect(preventDefault).toHaveBeenCalledOnce()
 })
 
 it("renders node bodies and accent confirmation buttons", () => {

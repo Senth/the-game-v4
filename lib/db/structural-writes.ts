@@ -6,20 +6,29 @@ import { editSeasonTeamOrders } from "./teams"
 
 export type PendingStructure = { target: string; edit: StructuralEdit | null; assetPaths: string[] }
 
-const cache = globalThis as typeof globalThis & { theGameStructure?: Map<string, Promise<void>> }
+const cache = globalThis as typeof globalThis & { theGameStructure?: Map<string | symbol, Promise<void>> }
 cache.theGameStructure ??= new Map()
 const writes = cache.theGameStructure
+const seasonWindows = Symbol.for("theGameSeasonWindows")
 
-export async function withSeasonStructure<T>(seasonId: string, work: () => Promise<T>): Promise<T> {
-	const previous = writes.get(seasonId)
+export function withSeasonStructure<T>(seasonId: string, work: () => Promise<T>): Promise<T> {
+	return withSeasonWrite(seasonId, work)
+}
+
+export function withSeasonWindows<T>(work: () => Promise<T>): Promise<T> {
+	return withSeasonWrite(seasonWindows, work)
+}
+
+async function withSeasonWrite<T>(key: string | symbol, work: () => Promise<T>): Promise<T> {
+	const previous = writes.get(key)
 	const next = Promise.withResolvers<void>()
-	writes.set(seasonId, next.promise)
+	writes.set(key, next.promise)
 	await previous
 	try {
 		return await work()
 	} finally {
 		next.resolve()
-		if (writes.get(seasonId) === next.promise) writes.delete(seasonId)
+		if (writes.get(key) === next.promise) writes.delete(key)
 	}
 }
 

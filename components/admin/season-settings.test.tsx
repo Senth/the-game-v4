@@ -146,7 +146,8 @@ it("disables confirmation while reset runs, refreshes after success, and removes
 	)
 	view("ended")?.button.props.onClick()
 	const confirmation = view("ended")?.dialog.props.onConfirm()
-	expect(view("ended")?.dialog.props.disabled).toBe(true)
+	expect(view("ended")?.dialog.props.pending).toBe(true)
+	expect(view("unscheduled")?.dialog.props).toMatchObject({ open: true, pending: true })
 	resolve({ ok: true })
 	await confirmation
 	expect(hooks.refresh).toHaveBeenCalledOnce()

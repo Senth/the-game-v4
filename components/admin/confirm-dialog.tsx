@@ -19,6 +19,7 @@ export function ConfirmDialog({
 	confirmLabel,
 	confirmTone = "danger",
 	disabled = false,
+	pending = false,
 	closeOnConfirm = true,
 	error,
 	result,
@@ -32,6 +33,7 @@ export function ConfirmDialog({
 	confirmLabel?: string
 	confirmTone?: "accent" | "danger"
 	disabled?: boolean
+	pending?: boolean
 	closeOnConfirm?: boolean
 	error?: string | null
 	result?: { label: string; href: string }
@@ -58,6 +60,7 @@ export function ConfirmDialog({
 			aria-labelledby={titleId}
 			aria-describedby={bodyId}
 			className="m-auto w-[calc(100%-var(--spacing)*12)] max-w-sm rounded-md bg-z1 p-5 text-ink backdrop:bg-z0/60"
+			onCancel={pending ? (event) => event.preventDefault() : undefined}
 			onClose={onClose}
 		>
 			<h2 id={titleId} className="font-head text-lg text-head">
@@ -76,6 +79,7 @@ export function ConfirmDialog({
 					ref={cancel}
 					type="button"
 					className={`${outlineClass} border-z2`}
+					disabled={pending}
 					onClick={() => dialog.current?.close()}
 				>
 					{cancelLabel}
@@ -92,7 +96,7 @@ export function ConfirmDialog({
 					<button
 						type="button"
 						className={confirmClass}
-						disabled={disabled}
+						disabled={disabled || pending}
 						onClick={() => {
 							if (closeOnConfirm) dialog.current?.close()
 							onConfirm()

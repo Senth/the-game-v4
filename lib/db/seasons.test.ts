@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import * as assetRelease from "@/lib/assets/release"
 import { scheduleWindow, startNowWindow } from "@/lib/domain/admin-seasons"
 import type { Quest, SeasonInput } from "@/lib/domain/schemas"
+import { boardChannel, seasonChannel, subscribe, teamChannel } from "@/lib/events/bus"
 import { useTestDb } from "@/test/db"
 import { collections, NotFoundError } from "./collections"
 import { ensurePhone, listTeamPhones } from "./phones"
@@ -22,6 +23,7 @@ import {
 	setSeasonLength,
 	setSeasonWindow,
 } from "./seasons"
+import type { PendingStructure } from "./structural-writes"
 import { createTeam, getTeam, revealHint } from "./teams"
 
 useTestDb()
@@ -544,7 +546,7 @@ describe("season window writes", () => {
 		expect(await getSeason(season._id)).toEqual({ ...season, lengthMinutes: 120 })
 	})
 
-	it.each(["start now", "schedule"])("rejects concurrent length edits before the %s window write", async (action) => {
+	it.each(["start now", "schedule"])("rejects a stored length change before the %s window write", async (action) => {
 		const season = await createSeason({ ...seasonInput(), lengthMinutes: 60 })
 		const next = action === "start now" ? startNowWindow(season, now) : scheduleWindow(at(10), season.lengthMinutes)
 		const updateOne = Collection.prototype.updateOne
@@ -552,7 +554,7 @@ describe("season window writes", () => {
 			this: Collection,
 			...args
 		) {
-			await setSeasonLength(season._id, 120, now)
+			await updateOne.call(this, { _id: season._id }, { $set: { lengthMinutes: 120 } })
 			return updateOne.apply(this, args)
 		})
 		try {
@@ -737,7 +739,14 @@ describe("resetSeason", () => {
 		expect((await resetSeason(season._id, now)).sort()).toEqual([first._id, second._id].sort())
 		expect(await getSeason(season._id)).toStrictEqual({ ...season, ...empty, registrationOpen: true })
 		for (const { _id, name, passwordHash, seasonId } of [first, second]) {
-			expect(await getTeam(_id)).toStrictEqual({ _id, name, passwordHash, seasonId, ...resetProgress })
+			expect(await getTeam(_id)).toStrictEqual({
+				_id,
+				name,
+				passwordHash,
+				seasonId,
+				resetId: expect.any(String),
+				...resetProgress,
+			})
 		}
 		expect(await listTeamPhones(first._id)).toEqual([phone])
 		expect(await getSeason(other._id)).toEqual(other)
@@ -770,6 +779,60 @@ describe("resetSeason", () => {
 		await expect(resetSeason(season._id, now)).rejects.toThrow('Registration is already open for "Open season"')
 		expect(await getSeason(season._id)).toEqual({ ...season, registrationOpen: true })
 		expect(await getTeam(team._id)).toEqual(team)
+	})
+
+	it.each(["live", "registration conflict"])("leaves pending recovery untouched on %s refusal", async (reason) => {
+		const season = await createSeason({ ...seasonInput(), start, end: reason === "live" ? future : now, arcs: [] })
+		if (reason === "registration conflict") {
+			await setRegistrationOpen(season._id, true, start)
+			const other = await createSeason(seasonInput())
+			await setRegistrationOpen(other._id, true, now)
+		}
+		const team = await played(season._id)
+		const pendingStructure: PendingStructure = {
+			target: JSON.stringify(["removeQuest", "a1", "q1"]),
+			edit: { kind: "deleteQuest", questIds: ["q1"] },
+			assetPaths: [],
+		}
+		const { seasons } = await collections()
+		await seasons.updateOne({ _id: season._id }, { $set: { pendingStructure } })
+		const before = await getSeason(season._id)
+		const listener = vi.fn()
+		const stop = subscribe([teamChannel(team._id), seasonChannel(season._id), boardChannel], listener)
+		try {
+			await expect(resetSeason(season._id, now)).rejects.toThrow(
+				reason === "live" ? "End the game first." : RegistrationConflictError,
+			)
+			expect(listener).not.toHaveBeenCalled()
+			expect(await getSeason(season._id)).toEqual(before)
+			expect(await getTeam(team._id)).toEqual(team)
+		} finally {
+			stop()
+		}
+	})
+
+	it("does not let another season open registration between the reset check and write", async () => {
+		const season = await createSeason({ ...seasonInput(), ...ended })
+		await setRegistrationOpen(season._id, true, start)
+		const other = await createSeason(seasonInput())
+		const updateMany = Collection.prototype.updateMany
+		let opening: Promise<PromiseSettledResult<void>[]> | undefined
+		const write = vi.spyOn(Collection.prototype, "updateMany").mockImplementationOnce(async function (
+			this: Collection,
+			...args
+		) {
+			const result = await updateMany.apply(this, args)
+			opening = Promise.allSettled([setRegistrationOpen(other._id, true, now)])
+			await Promise.race([opening, new Promise((resolve) => setTimeout(resolve, 50))])
+			return result
+		})
+		try {
+			await resetSeason(season._id, now)
+			expect(await opening).toMatchObject([{ status: "rejected", reason: expect.any(RegistrationConflictError) }])
+			expect(await getSeason(other._id)).toEqual(other)
+		} finally {
+			write.mockRestore()
+		}
 	})
 
 	it("finishes a pending quest removal and releases its asset before wiping progress", async () => {
@@ -818,19 +881,21 @@ describe("resetSeason", () => {
 		expect(await getSeason(season._id)).toEqual({ ...season, ...empty })
 	})
 
-	it("wins when an end extension lands between the team and season writes", async () => {
+	it("wins when an end extension is requested between the team and season writes", async () => {
 		const season = await createSeason({ ...seasonInput(), ...ended })
 		const updateMany = Collection.prototype.updateMany
+		let extension: Promise<PromiseSettledResult<void>[]> | undefined
 		const write = vi.spyOn(Collection.prototype, "updateMany").mockImplementationOnce(async function (
 			this: Collection,
 			...args
 		) {
 			const result = await updateMany.apply(this, args)
-			await setSeasonWindow(season._id, ended, { start, end: future }, now)
+			extension = Promise.allSettled([setSeasonWindow(season._id, ended, { start, end: future }, now)])
 			return result
 		})
 		try {
 			await resetSeason(season._id, now)
+			expect(await extension).toMatchObject([{ status: "rejected", reason: expect.any(StaleWindowError) }])
 			expect(await getSeason(season._id)).toEqual({ ...season, ...empty })
 		} finally {
 			write.mockRestore()

@@ -159,6 +159,7 @@ export const Team = z.object({
 	seasonId: id,
 	questOrder: z.array(id),
 	questIndex: z.number().int().min(0),
+	resetId: z.uuid().optional(),
 	reachedAt: z.date().optional(),
 	// Missing is legacy; false is pending, true is set atomically with the score award.
 	finisherBonusApplied: z.boolean().optional(),

@@ -13,7 +13,11 @@ type TeamField = Exclude<keyof Team, "_id">
 
 const Solve = TeamQuestProgress.pick({ questId: true, solvedAt: true, pointsEarned: true }).required()
 
-const CurrentQuest = z.object({ questIndex: Team.shape.questIndex, questId: TeamQuestProgress.shape.questId })
+const CurrentQuest = z.object({
+	questIndex: Team.shape.questIndex,
+	questId: TeamQuestProgress.shape.questId,
+	resetId: Team.shape.resetId,
+})
 export type CurrentQuest = z.infer<typeof CurrentQuest>
 
 const CurrentSolve = CurrentQuest.extend({
@@ -34,11 +38,20 @@ export async function getTeam(id: string): Promise<Team | null> {
 	return (await collections()).teams.findOne({ _id: id })
 }
 
-export async function claimPendingFinish(seasonId: string, teamId: string, now: Date): Promise<boolean> {
+export async function claimPendingFinish(
+	{ _id: teamId, seasonId, resetId }: Pick<Team, "_id" | "seasonId" | "resetId">,
+	now: Date,
+): Promise<boolean> {
 	return withSeasonStructure(seasonId, async () => {
 		await finishSeasonStructure(seasonId)
 		const team = await getTeam(teamId)
-		if (team?.seasonId !== seasonId || !team.completed || team.finisherBonusApplied !== false) return false
+		if (
+			team?.seasonId !== seasonId ||
+			team.resetId !== resetId ||
+			!team.completed ||
+			team.finisherBonusApplied !== false
+		)
+			return false
 		await claimFinish(seasonId, teamId, now)
 		return true
 	})
@@ -129,7 +142,13 @@ export async function fillQuestOrders(
 			.filter((team) => team.seasonId === season._id && team.questOrder.length === 0 && team.progress.length === 0)
 			.map((team) => ({
 				updateOne: {
-					filter: { _id: team._id, seasonId: season._id, questOrder: { $size: 0 }, progress: { $size: 0 } },
+					filter: {
+						_id: team._id,
+						seasonId: season._id,
+						questOrder: { $size: 0 },
+						progress: { $size: 0 },
+						resetId: resetFilter(team.resetId),
+					},
 					update: { $set: { questOrder: buildQuestOrder(current, random), reachedAt: new Date() } },
 				},
 			}))
@@ -163,8 +182,12 @@ async function ensureProgress(teamId: string, current: CurrentQuest): Promise<vo
 	if ((await teams.countDocuments({ _id: teamId })) === 0) throw new NotFoundError(`Team ${teamId} not found`)
 }
 
-function currentFilter(teamId: string, { questIndex, questId }: CurrentQuest) {
-	return { _id: teamId, questIndex, [`questOrder.${questIndex}`]: questId }
+function resetFilter(resetId: Team["resetId"]) {
+	return resetId ?? { $exists: false }
+}
+
+function currentFilter(teamId: string, { questIndex, questId, resetId }: CurrentQuest) {
+	return { _id: teamId, questIndex, [`questOrder.${questIndex}`]: questId, resetId: resetFilter(resetId) }
 }
 
 export async function ensurePuzzleState(teamId: string, current: CurrentQuest, state: PuzzleState): Promise<boolean> {

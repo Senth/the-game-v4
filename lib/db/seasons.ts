@@ -18,7 +18,12 @@ import {
 import { newArc, newQuest } from "@/lib/domain/season-tree"
 import { boardChannel, publish, seasonChannel } from "@/lib/events/bus"
 import { collections, NotFoundError } from "./collections"
-import { finishSeasonStructure, type PendingStructure, withSeasonStructure } from "./structural-writes"
+import {
+	finishSeasonStructure,
+	type PendingStructure,
+	withSeasonStructure,
+	withSeasonWindows,
+} from "./structural-writes"
 import { listSeasonTeams } from "./teams"
 
 type Field<T> = Exclude<keyof T, "_id" | "id">
@@ -516,36 +521,45 @@ function checkSeasonWindow(seasons: Season[], season: Season, next: SeasonWindow
 }
 
 export async function resetSeason(seasonId: string, now: Date): Promise<string[]> {
-	return withSeasonStructure(seasonId, async () => {
-		await finishSeasonStructure(seasonId)
-		const allSeasons = await listSeasons()
-		const season = allSeasons.find((candidate) => candidate._id === seasonId)
-		if (!season) throw new NotFoundError(`Season ${seasonId} not found`)
-		const status = seasonStatus(season, now)
-		if (status === "live") throw new Error("End the game first.")
-		if (status !== "ended") throw new Error("The game hasn't started.")
-		const window = { start: null, end: null }
-		checkSeasonWindow(allSeasons, season, window, now)
+	return withSeasonStructure(seasonId, () =>
+		withSeasonWindows(async () => {
+			const allSeasons = await listSeasons()
+			const season = allSeasons.find((candidate) => candidate._id === seasonId)
+			if (!season) throw new NotFoundError(`Season ${seasonId} not found`)
+			const status = seasonStatus(season, now)
+			if (status === "live") throw new Error("End the game first.")
+			if (status !== "ended") throw new Error("The game hasn't started.")
+			const window = { start: null, end: null }
+			checkSeasonWindow(allSeasons, season, window, now)
+			await finishSeasonStructure(seasonId)
 
-		const { teams, seasons } = await collections()
-		const teamIds = await teams
-			.find({ seasonId }, { projection: { _id: 1 } })
-			.map(({ _id }) => _id)
-			.toArray()
-		await teams.updateMany(
-			{ seasonId },
-			{
-				$set: { score: 0, completed: false, progress: [], questIndex: 0, questOrder: [] },
-				$unset: { reachedAt: "", finisherBonusApplied: "" },
-			},
-		)
-		const result = await seasons.updateOne(
-			{ _id: seasonId, start: { $ne: null } },
-			{ $set: { ...window, finishers: [] }, $unset: { "arcs.$[].quests.$[].hidden": "" } },
-		)
-		if (!result.matchedCount) throw new StaleWindowError(`Season ${seasonId} window changed`)
-		return teamIds
-	})
+			const { teams, seasons } = await collections()
+			const teamIds = await teams
+				.find({ seasonId }, { projection: { _id: 1 } })
+				.map(({ _id }) => _id)
+				.toArray()
+			await teams.updateMany(
+				{ seasonId },
+				{
+					$set: {
+						score: 0,
+						completed: false,
+						progress: [],
+						questIndex: 0,
+						questOrder: [],
+						resetId: crypto.randomUUID(),
+					},
+					$unset: { reachedAt: "", finisherBonusApplied: "" },
+				},
+			)
+			const result = await seasons.updateOne(
+				{ _id: seasonId, start: { $ne: null } },
+				{ $set: { ...window, finishers: [] }, $unset: { "arcs.$[].quests.$[].hidden": "" } },
+			)
+			if (!result.matchedCount) throw new StaleWindowError(`Season ${seasonId} window changed`)
+			return teamIds
+		}),
+	)
 }
 
 export async function setSeasonWindow(
@@ -556,35 +570,39 @@ export async function setSeasonWindow(
 ): Promise<void> {
 	const current = SeasonWindow.extend({ lengthMinutes: Season.shape.lengthMinutes.optional() }).parse(expected)
 	const parsed = SeasonWindow.parse(next)
-	const seasons = await listSeasons()
-	const season = seasons.find((s) => s._id === seasonId)
-	if (!season) throw new NotFoundError(`Season ${seasonId} not found`)
-	if (
-		season.start?.getTime() !== current.start?.getTime() ||
-		season.end?.getTime() !== current.end?.getTime() ||
-		(current.lengthMinutes !== undefined && season.lengthMinutes !== current.lengthMinutes)
-	) {
-		throw new StaleWindowError(`Season ${seasonId} window changed`)
-	}
-	checkSeasonWindow(seasons, season, parsed, now)
-	const result = await (await collections()).seasons.updateOne({ _id: seasonId, ...current }, { $set: parsed })
-	if (result.matchedCount === 0) throw new StaleWindowError(`Season ${seasonId} window changed`)
+	await withSeasonWindows(async () => {
+		const seasons = await listSeasons()
+		const season = seasons.find((s) => s._id === seasonId)
+		if (!season) throw new NotFoundError(`Season ${seasonId} not found`)
+		if (
+			season.start?.getTime() !== current.start?.getTime() ||
+			season.end?.getTime() !== current.end?.getTime() ||
+			(current.lengthMinutes !== undefined && season.lengthMinutes !== current.lengthMinutes)
+		) {
+			throw new StaleWindowError(`Season ${seasonId} window changed`)
+		}
+		checkSeasonWindow(seasons, season, parsed, now)
+		const result = await (await collections()).seasons.updateOne({ _id: seasonId, ...current }, { $set: parsed })
+		if (result.matchedCount === 0) throw new StaleWindowError(`Season ${seasonId} window changed`)
+	})
 }
 
 export async function setSeasonLength(seasonId: string, minutes: number, now: Date): Promise<void> {
 	const lengthMinutes = Season.shape.lengthMinutes.parse(minutes)
-	const seasons = await listSeasons()
-	const season = seasons.find((s) => s._id === seasonId)
-	if (!season) throw new NotFoundError(`Season ${seasonId} not found`)
-	const status = seasonStatus(season, now)
-	if (status === "live" || status === "ended") throw new Error("Set at start. Use −5 / +5 min while live.")
-	const next = scheduleWindow(season.start, lengthMinutes)
-	if (season.start) checkSeasonWindow(seasons, season, next, now)
-	const result = await (await collections()).seasons.updateOne(
-		{ _id: seasonId, start: season.start, end: season.end, lengthMinutes: season.lengthMinutes },
-		{ $set: season.start ? { lengthMinutes, ...next } : { lengthMinutes } },
-	)
-	if (result.matchedCount === 0) throw new StaleWindowError(`Season ${seasonId} window changed`)
+	await withSeasonWindows(async () => {
+		const seasons = await listSeasons()
+		const season = seasons.find((s) => s._id === seasonId)
+		if (!season) throw new NotFoundError(`Season ${seasonId} not found`)
+		const status = seasonStatus(season, now)
+		if (status === "live" || status === "ended") throw new Error("Set at start. Use −5 / +5 min while live.")
+		const next = scheduleWindow(season.start, lengthMinutes)
+		if (season.start) checkSeasonWindow(seasons, season, next, now)
+		const result = await (await collections()).seasons.updateOne(
+			{ _id: seasonId, start: season.start, end: season.end, lengthMinutes: season.lengthMinutes },
+			{ $set: season.start ? { lengthMinutes, ...next } : { lengthMinutes } },
+		)
+		if (result.matchedCount === 0) throw new StaleWindowError(`Season ${seasonId} window changed`)
+	})
 }
 
 function locate(target: SeasonFieldTarget): {
@@ -738,6 +756,7 @@ export async function setSeasonField(seasonId: string, target: SeasonFieldTarget
 			await write()
 		})
 	}
+	if (target.field === "start" || target.field === "end") return withSeasonWindows(write)
 	await write()
 }
 
@@ -800,12 +819,17 @@ function refuseOtherOpen(seasons: Season[], seasonId: string, now: Date): Season
 }
 
 export async function setRegistrationOpen(seasonId: string, open: boolean, now = new Date()): Promise<void> {
-	if (open) {
-		const seasons = await listSeasons()
-		if (!seasons.some((s) => s._id === seasonId)) throw new NotFoundError(`Season ${seasonId} not found`)
-		const ended = refuseOtherOpen(seasons, seasonId, now)
-		if (ended) throw new RegistrationConflictError(`Season "${ended.title}" has ended`)
-	}
-	const result = await (await collections()).seasons.updateOne({ _id: seasonId }, { $set: { registrationOpen: open } })
-	if (result.matchedCount === 0) throw new NotFoundError(`Season ${seasonId} not found`)
+	await withSeasonWindows(async () => {
+		if (open) {
+			const seasons = await listSeasons()
+			if (!seasons.some((s) => s._id === seasonId)) throw new NotFoundError(`Season ${seasonId} not found`)
+			const ended = refuseOtherOpen(seasons, seasonId, now)
+			if (ended) throw new RegistrationConflictError(`Season "${ended.title}" has ended`)
+		}
+		const result = await (await collections()).seasons.updateOne(
+			{ _id: seasonId },
+			{ $set: { registrationOpen: open } },
+		)
+		if (result.matchedCount === 0) throw new NotFoundError(`Season ${seasonId} not found`)
+	})
 }

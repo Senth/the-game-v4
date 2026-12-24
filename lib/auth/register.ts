@@ -1,5 +1,7 @@
 import { MongoServerError } from "mongodb"
-import { listSeasons } from "@/lib/db/seasons"
+import { NotFoundError } from "@/lib/db/collections"
+import { getSeason, listSeasons } from "@/lib/db/seasons"
+import { withSeasonStructure } from "@/lib/db/structural-writes"
 import { createTeam } from "@/lib/db/teams"
 import { buildQuestOrder, registrationSeason } from "@/lib/domain/game"
 import type { Season, Team } from "@/lib/domain/schemas"
@@ -36,16 +38,22 @@ export async function createSeasonTeam(
 	const error = credentialsError(name, password)
 	if (error) return { ok: false, error }
 	try {
-		const team = await createTeam({
-			name: name.trim(),
-			passwordHash: await hashPassword(password),
-			seasonId: season._id,
-			questOrder: season.start && season.start <= now ? buildQuestOrder(season) : [],
-			...(season.start && season.start <= now ? { reachedAt: now } : {}),
-			questIndex: 0,
-			score: 0,
-			completed: false,
-			progress: [],
+		const passwordHash = await hashPassword(password)
+		const team = await withSeasonStructure(season._id, async () => {
+			const current = await getSeason(season._id)
+			if (!current) throw new NotFoundError(`Season ${season._id} not found`)
+			const started = current.start && current.start <= now
+			return createTeam({
+				name: name.trim(),
+				passwordHash,
+				seasonId: season._id,
+				questOrder: started ? buildQuestOrder(current) : [],
+				...(started ? { reachedAt: now } : {}),
+				questIndex: 0,
+				score: 0,
+				completed: false,
+				progress: [],
+			})
 		})
 		publish(seasonChannel(season._id))
 		publish(boardChannel)

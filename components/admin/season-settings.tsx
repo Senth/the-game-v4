@@ -89,14 +89,14 @@ function ResetGame({
 		}
 	}
 
-	if (status !== "live" && status !== "ended") return null
+	if (!confirming && status !== "live" && status !== "ended") return null
 	return (
 		<section className="border-t border-z1 pt-5">
 			<h3 className={labelClass}>Reset game</h3>
 			<button
 				type="button"
 				className={`${outlineClass} border-pace-3`}
-				disabled={status === "live" || pending}
+				disabled={status !== "ended" || pending}
 				onClick={() => {
 					setError(null)
 					setConfirming(true)
@@ -121,7 +121,7 @@ function ResetGame({
 				}
 				confirmLabel="Reset game"
 				confirmTone="danger"
-				disabled={pending}
+				pending={pending}
 				closeOnConfirm={false}
 				error={error}
 				onConfirm={reset}
