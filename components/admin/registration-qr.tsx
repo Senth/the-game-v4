@@ -11,7 +11,12 @@ import { ConfirmDialog, outlineClass } from "./confirm-dialog"
 import { useSeasonClock } from "./use-season-clock"
 
 type Qr = { url: string; svg: string }
-type Registration = Pick<Season, "title" | "registrationOpen"> & { seasonId: string; qr: Qr }
+type Registration = {
+	seasonId: string
+	title: Season["title"]
+	registrationSnapshot: Pick<Season, "registrationOpen">
+	qr: Qr
+}
 type Screen = "confirm" | "qr" | null
 
 const linkClass = outlineClass.replace("text-ink", "text-link")
@@ -63,7 +68,7 @@ function FullScreenQr({ qr, title, onClose }: { qr: Qr; title: string; onClose: 
 				<div className="col-span-2 row-start-7 lg:col-span-1 lg:col-start-2 lg:row-start-5 lg:mt-6">
 					<button
 						type="button"
-						className={`${linkClass} w-full border-z2 lg:w-auto lg:border-transparent lg:px-0 lg:hover:bg-transparent lg:hover:underline lg:active:bg-transparent`}
+						className={`${linkClass} w-full min-w-11 border-z2 lg:w-auto lg:border-transparent lg:px-0 lg:hover:bg-transparent lg:hover:underline lg:active:bg-transparent`}
 						onClick={copy}
 					>
 						<span aria-live="polite">{copied ? "Copied" : "Copy link"}</span>
@@ -80,8 +85,8 @@ function FullScreenQr({ qr, title, onClose }: { qr: Qr; title: string; onClose: 
 	)
 }
 
-function RegistrationQrControls({ seasonId, title, registrationOpen, qr }: Registration) {
-	const [open, setOpen] = useState(registrationOpen)
+function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: Registration) {
+	const [open, setOpen] = useState(registrationSnapshot.registrationOpen)
 	const [screen, setScreen] = useState<Screen>(null)
 	const [pending, setPending] = useState(false)
 	const [error, setError] = useState<string | null>(null)
@@ -90,9 +95,10 @@ function RegistrationQrControls({ seasonId, title, registrationOpen, qr }: Regis
 	const trigger = useRef<HTMLButtonElement>(null)
 
 	useEffect(() => {
+		const { registrationOpen } = registrationSnapshot
 		setOpen(registrationOpen)
 		if (!registrationOpen) setScreen((current) => (current === "qr" ? "confirm" : current))
-	}, [registrationOpen])
+	}, [registrationSnapshot])
 
 	useEffect(() => {
 		if (previousScreen.current && !screen) trigger.current?.focus()

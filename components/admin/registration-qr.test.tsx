@@ -49,15 +49,16 @@ const props = {
 	start: null,
 	end: null,
 	now: Date.parse("2026-03-01T10:00:00Z"),
-	registrationOpen: true,
 	qr: { url: "https://game.example:3000/register", svg: "<svg></svg>" },
 }
+const openSnapshot = { registrationOpen: true }
+const closedSnapshot = { registrationOpen: false }
 
-function render(registrationOpen = true) {
+function render(registrationSnapshot = openSnapshot) {
 	hooks.stateIndex = 0
 	hooks.refIndex = 0
 	hooks.effectIndex = 0
-	const controls = RegistrationQr({ ...props, registrationOpen })
+	const controls = RegistrationQr({ ...props, registrationSnapshot })
 	if (!controls) throw new Error("Missing QR controls")
 	const [trigger, confirm, qr] = controls.type(controls.props).props.children
 	for (const effect of hooks.effects.splice(0)) effect()
@@ -101,8 +102,8 @@ it("shows a fullscreen registration QR with the address and copy control when re
 })
 
 it("prompts before opening registration and keeps the QR up after the prompt's close event", async () => {
-	render(false).trigger.props.onClick()
-	const { confirm, qr } = render(false)
+	render(closedSnapshot).trigger.props.onClick()
+	const { confirm, qr } = render(closedSnapshot)
 	expect(qr).toBe(false)
 	expect(confirm.type).toBe(ConfirmDialog)
 	expect(confirm.props).toMatchObject({
@@ -117,10 +118,22 @@ it("prompts before opening registration and keeps the QR up after the prompt's c
 
 	await confirm.props.onConfirm()
 	expect(setSeasonRegistration).toHaveBeenCalledExactlyOnceWith("season", true)
-	expect(render(false).confirm.props.open).toBe(false)
-	expect(render(false).qr.props.qr).toBe(props.qr)
+	expect(render(closedSnapshot).confirm.props.open).toBe(false)
+	expect(render(closedSnapshot).qr.props.qr).toBe(props.qr)
 	confirm.props.onClose()
-	expect(render(false).qr.props.qr).toBe(props.qr)
+	expect(render(closedSnapshot).qr.props.qr).toBe(props.qr)
+})
+
+it("replaces a locally opened QR when the next server snapshot is still closed", async () => {
+	render(closedSnapshot).trigger.props.onClick()
+	await render(closedSnapshot).confirm.props.onConfirm()
+	expect(render(closedSnapshot).qr).toBeTruthy()
+
+	const nextSnapshot = { registrationOpen: false }
+	render(nextSnapshot)
+	const { confirm, qr } = render(nextSnapshot)
+	expect(qr).toBe(false)
+	expect(confirm.props.open).toBe(true)
 })
 
 it.each([
@@ -129,9 +142,9 @@ it.each([
 ])("keeps the prompt open and shows $refused", async ({ refused, thrown }) => {
 	if (thrown) vi.mocked(setSeasonRegistration).mockRejectedValueOnce(new Error("offline"))
 	else vi.mocked(setSeasonRegistration).mockResolvedValueOnce({ ok: false, error: refused })
-	render(false).trigger.props.onClick()
-	await render(false).confirm.props.onConfirm()
-	const { confirm, qr } = render(false)
+	render(closedSnapshot).trigger.props.onClick()
+	await render(closedSnapshot).confirm.props.onConfirm()
+	const { confirm, qr } = render(closedSnapshot)
 	expect(confirm.props).toMatchObject({ open: true, error: refused, pending: false })
 	expect(qr).toBe(false)
 })
@@ -139,26 +152,26 @@ it.each([
 it("sends one request even if confirm is tapped twice before the pending render", async () => {
 	const request = Promise.withResolvers<{ ok: true }>()
 	vi.mocked(setSeasonRegistration).mockReturnValueOnce(request.promise)
-	render(false).trigger.props.onClick()
-	const confirm = render(false).confirm
+	render(closedSnapshot).trigger.props.onClick()
+	const confirm = render(closedSnapshot).confirm
 	const first = confirm.props.onConfirm()
 	await confirm.props.onConfirm()
 	expect(setSeasonRegistration).toHaveBeenCalledOnce()
-	expect(render(false).confirm.props.pending).toBe(true)
+	expect(render(closedSnapshot).confirm.props.pending).toBe(true)
 	request.resolve({ ok: true })
 	await first
-	expect(render(false).qr.props.qr).toBe(props.qr)
+	expect(render(closedSnapshot).qr.props.qr).toBe(props.qr)
 })
 
 it("replaces a displayed QR with the prompt when registration closes elsewhere", () => {
 	render().trigger.props.onClick()
 	const { qr } = render()
-	render(false)
-	const closed = render(false)
+	render(closedSnapshot)
+	const closed = render(closedSnapshot)
 	expect(closed.qr).toBe(false)
 	expect(closed.confirm.props.open).toBe(true)
 	qr.props.onClose()
-	expect(render(false).confirm.props.open).toBe(true)
+	expect(render(closedSnapshot).confirm.props.open).toBe(true)
 })
 
 it.each(["Escape", "Close"])("dismisses the fullscreen dialog with %s and restores trigger focus", (action) => {
@@ -182,6 +195,7 @@ it("renders nothing for a season that has ended", () => {
 	expect(
 		RegistrationQr({
 			...props,
+			registrationSnapshot: openSnapshot,
 			start: new Date(props.now - 60_000),
 			end: new Date(props.now),
 		}),

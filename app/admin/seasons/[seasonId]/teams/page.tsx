@@ -23,7 +23,7 @@ export default async function TeamsPage({ params }: PageProps<"/admin/seasons/[s
 					title={season.title}
 					start={season.start}
 					end={season.end}
-					registrationOpen={season.registrationOpen}
+					registrationSnapshot={{ registrationOpen: season.registrationOpen }}
 					now={now}
 					qr={qr}
 				/>

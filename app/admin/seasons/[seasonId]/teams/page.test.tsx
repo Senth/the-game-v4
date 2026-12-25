@@ -73,7 +73,7 @@ it("shows Teams above the list only on desktop", async () => {
 		title: season.title,
 		start: season.start,
 		end: season.end,
-		registrationOpen: season.registrationOpen,
+		registrationSnapshot: { registrationOpen: season.registrationOpen },
 		now: now.getTime(),
 		qr,
 	})
