@@ -58,7 +58,8 @@ it("loads season-scoped teams and passes only derived rows at the current time t
 	expect(JSON.stringify(element.props)).not.toContain("secret-password-hash")
 })
 
-it("shows Teams above the list only on desktop", async () => {
+it.each([undefined, 3])("shows the desktop Teams heading and passes registration revision %s", async (revision) => {
+	vi.mocked(getSeason).mockResolvedValueOnce({ ...season, registrationRevision: revision })
 	const page = await TeamsPage(props)
 	const [heading, registration] = page.props.children[0].props.children
 	expect(heading.type).toBe("h2")
@@ -73,7 +74,7 @@ it("shows Teams above the list only on desktop", async () => {
 		title: season.title,
 		start: season.start,
 		end: season.end,
-		registrationSnapshot: { registrationOpen: season.registrationOpen },
+		registrationSnapshot: { registrationOpen: season.registrationOpen, registrationRevision: revision ?? 0 },
 		now: now.getTime(),
 		qr,
 	})

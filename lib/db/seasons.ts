@@ -17,7 +17,7 @@ import {
 } from "@/lib/domain/schemas"
 import { newArc, newQuest } from "@/lib/domain/season-tree"
 import { boardChannel, publish, seasonChannel } from "@/lib/events/bus"
-import { collections, NotFoundError } from "./collections"
+import { collections, NotFoundError, type StoredSeason } from "./collections"
 import {
 	finishSeasonStructure,
 	type PendingStructure,
@@ -46,7 +46,7 @@ export async function createSeason(
 	return season
 }
 
-export async function getSeason(id: string): Promise<Season | null> {
+export async function getSeason(id: string): Promise<Omit<StoredSeason, "pendingStructure"> | null> {
 	const season = await (await collections()).seasons.findOne({ _id: id })
 	return season
 		? { ...season, defaultQuestPoints: season.defaultQuestPoints ?? null, mapArea: season.mapArea ?? null }
@@ -818,18 +818,20 @@ function refuseOtherOpen(seasons: Season[], seasonId: string, now: Date): Season
 	return blocker
 }
 
-export async function setRegistrationOpen(seasonId: string, open: boolean, now = new Date()): Promise<void> {
-	await withSeasonWindows(async () => {
+export async function setRegistrationOpen(seasonId: string, open: boolean, now = new Date()): Promise<number> {
+	return withSeasonWindows(async () => {
 		if (open) {
 			const seasons = await listSeasons()
 			if (!seasons.some((s) => s._id === seasonId)) throw new NotFoundError(`Season ${seasonId} not found`)
 			const ended = refuseOtherOpen(seasons, seasonId, now)
 			if (ended) throw new RegistrationConflictError(`Season "${ended.title}" has ended`)
 		}
-		const result = await (await collections()).seasons.updateOne(
+		const before = await (await collections()).seasons.findOneAndUpdate(
 			{ _id: seasonId },
-			{ $set: { registrationOpen: open } },
+			{ $set: { registrationOpen: open }, $inc: { registrationRevision: 1 } },
+			{ projection: { registrationRevision: 1 }, returnDocument: "before" },
 		)
-		if (result.matchedCount === 0) throw new NotFoundError(`Season ${seasonId} not found`)
+		if (!before) throw new NotFoundError(`Season ${seasonId} not found`)
+		return (before.registrationRevision ?? 0) + 1
 	})
 }

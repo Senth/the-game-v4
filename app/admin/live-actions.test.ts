@@ -92,11 +92,11 @@ describe("live actions", () => {
 		expect(publish).not.toHaveBeenCalled()
 	})
 
-	it.each(["start", "shrink", "extend", "end", "reopen", "open", "close"])(
+	it.each(["start", "shrink", "extend", "end", "reopen"])(
 		"%s writes the expected window and publishes both channels once",
 		async (action) => {
 			const season = await setup(
-				action === "start" || action === "open" || action === "close"
+				action === "start"
 					? {}
 					: {
 							start: at(-10),
@@ -111,9 +111,6 @@ describe("live actions", () => {
 			} else if (action === "end") {
 				result = await endSeason(season._id)
 				expected = { start: season.start, end: now }
-			} else if (action === "open" || action === "close") {
-				result = await setSeasonRegistration(season._id, action === "open")
-				expected = { registrationOpen: action === "open" }
 			} else {
 				result = await shiftSeasonEnd(season._id, action === "shrink" ? -5 : 5)
 				expected = { start: season.start, end: at(action === "extend" ? 15 : 5) }
@@ -123,6 +120,20 @@ describe("live actions", () => {
 			expect(vi.mocked(publish).mock.calls).toEqual([[seasonChannel(season._id)], [boardChannel]])
 		},
 	)
+
+	it("returns the stored revision for each registration write and publishes both channels", async () => {
+		const season = await setup()
+		expect(await setSeasonRegistration(season._id, true)).toEqual({ ok: true, registrationRevision: 1 })
+		expect(await seasons.getSeason(season._id)).toMatchObject({ registrationOpen: true, registrationRevision: 1 })
+		expect(await setSeasonRegistration(season._id, false)).toEqual({ ok: true, registrationRevision: 2 })
+		expect(await seasons.getSeason(season._id)).toMatchObject({ registrationOpen: false, registrationRevision: 2 })
+		expect(vi.mocked(publish).mock.calls).toEqual([
+			[seasonChannel(season._id)],
+			[boardChannel],
+			[seasonChannel(season._id)],
+			[boardChannel],
+		])
+	})
 
 	it("Start now replaces an upcoming schedule", async () => {
 		const season = await setup({ start: at(120), end: at(180) })

@@ -14,10 +14,9 @@ type Qr = { url: string; svg: string }
 type Registration = {
 	seasonId: string
 	title: Season["title"]
-	registrationSnapshot: Pick<Season, "registrationOpen">
+	registrationSnapshot: { registrationOpen: boolean; registrationRevision: number }
 	qr: Qr
 }
-type Screen = "confirm" | "qr" | null
 
 const linkClass = outlineClass.replace("text-ink", "text-link")
 
@@ -86,27 +85,27 @@ function FullScreenQr({ qr, title, onClose }: { qr: Qr; title: string; onClose: 
 }
 
 function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: Registration) {
-	const [open, setOpen] = useState(registrationSnapshot.registrationOpen)
-	const [screen, setScreen] = useState<Screen>(null)
+	const [view, setView] = useState({ ...registrationSnapshot, dialogOpen: false })
 	const [pending, setPending] = useState(false)
 	const [error, setError] = useState<string | null>(null)
 	const opening = useRef(false)
-	const previousScreen = useRef<Screen>(null)
+	const wasDialogOpen = useRef(false)
 	const trigger = useRef<HTMLButtonElement>(null)
+	const { dialogOpen, registrationOpen, registrationRevision } = view
+
+	if (registrationSnapshot.registrationRevision > registrationRevision) {
+		setView({ ...registrationSnapshot, dialogOpen })
+	}
 
 	useEffect(() => {
-		const { registrationOpen } = registrationSnapshot
-		setOpen(registrationOpen)
-		if (!registrationOpen) setScreen((current) => (current === "qr" ? "confirm" : current))
-	}, [registrationSnapshot])
+		if (wasDialogOpen.current && !dialogOpen) trigger.current?.focus()
+		wasDialogOpen.current = dialogOpen
+	}, [dialogOpen])
 
-	useEffect(() => {
-		if (previousScreen.current && !screen) trigger.current?.focus()
-		previousScreen.current = screen
-	}, [screen])
-
-	function dismiss(closing: Screen) {
-		setScreen((current) => (current === closing ? null : current))
+	function dismiss(wasRegistrationOpen: boolean) {
+		setView((current) =>
+			current.registrationOpen === wasRegistrationOpen ? { ...current, dialogOpen: false } : current,
+		)
 	}
 
 	async function openRegistration() {
@@ -117,8 +116,12 @@ function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: R
 		try {
 			const result = await setSeasonRegistration(seasonId, true)
 			if (result.ok) {
-				setOpen(true)
-				setScreen("qr")
+				setView((current) => ({
+					...(result.registrationRevision > current.registrationRevision
+						? { registrationOpen: true, registrationRevision: result.registrationRevision }
+						: current),
+					dialogOpen: true,
+				}))
 			} else setError(result.error)
 		} catch {
 			setError("Not saved, retry")
@@ -137,7 +140,7 @@ function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: R
 				aria-haspopup="dialog"
 				onClick={() => {
 					setError(null)
-					setScreen(open ? "qr" : "confirm")
+					setView((current) => ({ ...current, dialogOpen: true }))
 				}}
 			>
 				<svg
@@ -156,7 +159,7 @@ function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: R
 				Show registration QR
 			</button>
 			<ConfirmDialog
-				open={screen === "confirm"}
+				open={dialogOpen && !registrationOpen}
 				title="Registration is closed"
 				body={`Open it so new teams can join ${title}.`}
 				confirmLabel="Open registration"
@@ -165,9 +168,9 @@ function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: R
 				pending={pending}
 				error={error}
 				onConfirm={openRegistration}
-				onClose={() => dismiss("confirm")}
+				onClose={() => dismiss(false)}
 			/>
-			{screen === "qr" && <FullScreenQr qr={qr} title={title} onClose={() => dismiss("qr")} />}
+			{dialogOpen && registrationOpen && <FullScreenQr qr={qr} title={title} onClose={() => dismiss(true)} />}
 		</>
 	)
 }
@@ -180,5 +183,5 @@ export function RegistrationQr({
 }: Registration & Pick<Season, "start" | "end"> & { now: number }) {
 	const currentNow = useSeasonClock(now, start, end)
 	if (seasonStatus({ start, end }, new Date(currentNow)) === "ended") return null
-	return <RegistrationQrControls {...registration} />
+	return <RegistrationQrControls key={registration.seasonId} {...registration} />
 }
