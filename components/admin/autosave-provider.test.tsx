@@ -117,6 +117,9 @@ vi.mock("@/lib/db/phones", () => ({ listTeamPhones: vi.fn() }))
 vi.mock("@/lib/db/seasons", () => ({ getSeason: vi.fn() }))
 vi.mock("@/lib/db/teams", () => ({ listSeasonTeams: vi.fn() }))
 vi.mock("@/app/admin/team-actions", () => ({ createTeamAction: vi.fn(), deleteTeamAction: vi.fn() }))
+vi.mock("@/components/team-qr", () => ({
+	registrationQr: async () => ({ url: "https://game.example/register", svg: "<svg></svg>" }),
+}))
 
 function scope(): Scope {
 	return { values: [], cursor: 0, effects: new Map(), pending: [] }

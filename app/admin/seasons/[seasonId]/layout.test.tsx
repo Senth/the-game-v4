@@ -24,6 +24,9 @@ vi.mock("@/lib/db/teams", () => ({
 vi.mock("@/app/admin/team-actions", () => ({ createTeamAction: vi.fn() }))
 vi.mock("@/app/admin/actions", () => ({ createSeasonAction: vi.fn() }))
 vi.mock("@/app/admin/live-actions", () => ({ startSeasonNow: vi.fn(), shiftSeasonEnd: vi.fn(), endSeason: vi.fn() }))
+vi.mock("@/components/team-qr", () => ({
+	registrationQr: async () => ({ url: "https://game.example/register", svg: "<svg></svg>" }),
+}))
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useSelectedLayoutSegment: vi.fn(),
@@ -181,6 +184,8 @@ it.each([
 		expect(html).toContain("No teams yet.")
 		expect(html).toContain('placeholder="Team name"')
 		expect(html).toMatch(/<h2 class="[^"]*hidden[^"]*lg:block">Teams<\/h2>/)
+		expect(html.split("Show registration QR")).toHaveLength(2)
+		expect(html.indexOf("Show registration QR")).toBeLessThan(html.indexOf('placeholder="Team name"'))
 	}
 	const activeLinks = html.match(/<a\b[^>]*aria-current="page"[^>]*>/g) ?? []
 	expect(activeLinks.some((link) => link.includes(`href="/admin/seasons/${season._id}/${segment}"`))).toBe(true)
