@@ -44,7 +44,6 @@
 		"@types/react": "^19",
 		"@types/react-dom": "^19",
 		"esbuild": "0.28.2",
-		"happy-dom": "^21.0.4",
 		"jsqr": "^1.4.0",
 		"markdownlint-cli2": "^0.23.3",
 		"mongodb-memory-server": "^11.3.0",

@@ -108,6 +108,12 @@ it("shows a fullscreen registration QR with the address and copy control when re
 	expect(setSeasonRegistration).not.toHaveBeenCalled()
 })
 
+it("gives the registration prompt and fullscreen QR distinct keys when both are rendered", () => {
+	render().trigger.props.onClick()
+	const { confirm, qr } = render()
+	expect(confirm.key).not.toBe(qr.key)
+})
+
 it("prompts before opening registration and keeps the QR up after the prompt's close event", async () => {
 	render(closedSnapshot).trigger.props.onClick()
 	const { confirm, qr } = render(closedSnapshot)
