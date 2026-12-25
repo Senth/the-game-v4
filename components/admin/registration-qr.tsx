@@ -26,7 +26,6 @@ type RegistrationView = Registration["registrationSnapshot"] & {
 
 function applySnapshot(current: RegistrationView, snapshot: Registration["registrationSnapshot"]): RegistrationView {
 	if (snapshot.registrationRevision <= current.registrationRevision) return current
-	if (snapshot.registrationOpen === current.registrationOpen) return { ...current, ...snapshot }
 	return { ...current, ...snapshot, dialogVersion: current.dialogVersion + 1, error: null }
 }
 

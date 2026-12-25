@@ -196,41 +196,57 @@ it("keeps the QR dismissed while applying a late successful reply", async () => 
 	expect(render(delayedClose).qr).toBeTruthy()
 })
 
-it("clears the old prompt error when external opens and closes replace the prompt", async () => {
-	vi.mocked(setSeasonRegistration).mockResolvedValueOnce({ ok: false, error: "Another season is open." })
-	render(closedSnapshot).trigger.props.onClick()
-	await render(closedSnapshot).confirm.props.onConfirm()
-	expect(render(closedSnapshot).confirm.props.error).toBe("Another season is open.")
+it.each([false, true])(
+	"clears the old prompt error on a newer closed snapshot (skipped open: %s)",
+	async (skipOpen) => {
+		vi.mocked(setSeasonRegistration).mockResolvedValueOnce({ ok: false, error: "Another season is open." })
+		render(closedSnapshot).trigger.props.onClick()
+		await render(closedSnapshot).confirm.props.onConfirm()
+		expect(render(closedSnapshot).confirm.props.error).toBe("Another season is open.")
 
-	const openedElsewhere = { registrationOpen: true, registrationRevision: 1 }
-	render(openedElsewhere)
-	expect(render(openedElsewhere).qr).toBeTruthy()
-	const closedElsewhere = { registrationOpen: false, registrationRevision: 2 }
-	render(closedElsewhere)
-	expect(render(closedElsewhere).confirm.props).toMatchObject({ open: true, error: null })
-})
+		if (!skipOpen) {
+			const openedElsewhere = { registrationOpen: true, registrationRevision: 1 }
+			render(openedElsewhere)
+			expect(render(openedElsewhere).qr).toBeTruthy()
+		}
+		const closedElsewhere = { registrationOpen: false, registrationRevision: 2 }
+		render(closedElsewhere)
+		expect(render(closedElsewhere).confirm.props).toMatchObject({ open: true, error: null })
+	},
+)
 
 it.each([
-	{ failure: "refused", retap: false },
-	{ failure: "thrown", retap: true },
-])("drops a late $failure reply in a replacement prompt (re-tap: $retap)", async ({ failure, retap }) => {
-	const request = Promise.withResolvers<Awaited<ReturnType<typeof setSeasonRegistration>>>()
-	vi.mocked(setSeasonRegistration).mockReturnValueOnce(request.promise)
-	render(closedSnapshot).trigger.props.onClick()
-	const opening = render(closedSnapshot).confirm.props.onConfirm()
+	{ failure: "refused", retap: false, skipOpen: false },
+	{ failure: "thrown", retap: true, skipOpen: false },
+	{ failure: "refused", retap: false, skipOpen: true },
+	{ failure: "thrown", retap: false, skipOpen: true },
+])(
+	"drops a late $failure reply in a replacement prompt (re-tap: $retap, skipped open: $skipOpen)",
+	async ({ failure, retap, skipOpen }) => {
+		const request = Promise.withResolvers<Awaited<ReturnType<typeof setSeasonRegistration>>>()
+		vi.mocked(setSeasonRegistration).mockReturnValueOnce(request.promise)
+		render(closedSnapshot).trigger.props.onClick()
+		const opening = render(closedSnapshot).confirm.props.onConfirm()
 
-	const openedElsewhere = { registrationOpen: true, registrationRevision: 1 }
-	render(openedElsewhere)
-	if (retap) render(openedElsewhere).qr.props.onClose()
-	const closedElsewhere = { registrationOpen: false, registrationRevision: 2 }
-	render(closedElsewhere)
-	if (retap) render(closedElsewhere).trigger.props.onClick()
-	if (failure === "refused") request.resolve({ ok: false, error: "Another season is open." })
-	else request.reject(new Error("offline"))
-	await opening
+		if (!skipOpen) {
+			const openedElsewhere = { registrationOpen: true, registrationRevision: 1 }
+			render(openedElsewhere)
+			if (retap) render(openedElsewhere).qr.props.onClose()
+		}
+		const closedElsewhere = { registrationOpen: false, registrationRevision: 2 }
+		render(closedElsewhere)
+		if (retap) render(closedElsewhere).trigger.props.onClick()
+		if (failure === "refused") request.resolve({ ok: false, error: "Another season is open." })
+		else request.reject(new Error("offline"))
+		await opening
 
-	expect(render(closedElsewhere).confirm.props).toMatchObject({ open: true, pending: false, error: null })
-})
+		const { confirm } = render(closedElsewhere)
+		expect(confirm.props).toMatchObject({ open: true, pending: false, error: null })
+		vi.mocked(setSeasonRegistration).mockResolvedValueOnce({ ok: true, registrationRevision: 3 })
+		await confirm.props.onConfirm()
+		expect(render(closedElsewhere).qr).toBeTruthy()
+	},
+)
 
 it("ignores an old prompt's close event after a QR handoff creates a replacement prompt", () => {
 	render(closedSnapshot).trigger.props.onClick()
