@@ -194,7 +194,7 @@ function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: R
 				Show registration QR
 			</button>
 			<ConfirmDialog
-				key={dialogVersion}
+				key={`confirm-${dialogVersion}`}
 				open={dialogOpen && !registrationOpen}
 				title="Registration is closed"
 				body={`Open it so new teams can join ${title}.`}
@@ -209,7 +209,7 @@ function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: R
 			/>
 			{dialogOpen && registrationOpen && (
 				<FullScreenQr
-					key={dialogVersion}
+					key={`qr-${dialogVersion}`}
 					qr={qr}
 					title={title}
 					onDismiss={() => dismiss()}
