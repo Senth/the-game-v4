@@ -13,7 +13,7 @@ export function storedQrShown(): boolean {
 	}
 }
 
-export function TeamQrCode({ url, svg }: { url: string; svg: string }) {
+export function useCopyLink(url: string) {
 	const [copied, setCopied] = useState(false)
 	const [copyFailed, setCopyFailed] = useState(false)
 	const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -37,6 +37,12 @@ export function TeamQrCode({ url, svg }: { url: string; svg: string }) {
 			setCopyFailed(true)
 		}
 	}
+
+	return { copied, copyFailed, copy }
+}
+
+export function TeamQrCode({ url, svg }: { url: string; svg: string }) {
+	const { copied, copyFailed, copy } = useCopyLink(url)
 
 	return (
 		<>

@@ -35,7 +35,7 @@ function render(serverValue = false) {
 beforeEach(() => {
 	vi.clearAllMocks()
 	hooks.states.length = 0
-	vi.mocked(setSeasonRegistration).mockReset().mockResolvedValue({ ok: true })
+	vi.mocked(setSeasonRegistration).mockReset().mockResolvedValue({ ok: true, registrationRevision: 1 })
 })
 
 it.each([false, true])("toggles registration=%s through its own action without touching autosave", async (open) => {

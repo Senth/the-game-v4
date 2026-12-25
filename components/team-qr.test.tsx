@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { verifyJoinToken } from "@/lib/auth/join"
 import { getTeam } from "@/lib/db/teams"
 import { buildFixture } from "@/scripts/fixture"
-import { TeamQr, teamJoinQr } from "./team-qr"
+import { registrationQr, TeamQr, teamJoinQr } from "./team-qr"
 import { storedQrShown, TeamQrCode, TeamQrControls } from "./team-qr-controls"
 
 const hooks = vi.hoisted(() => ({
@@ -39,6 +39,28 @@ const team = { ...(fixture.teams[0] as (typeof fixture.teams)[number]), password
 const url = "https://game.example/join/token"
 const storage = { getItem: vi.fn(), setItem: vi.fn() }
 const writeText = vi.fn()
+
+function decodeQrSvg(svg: string): string | undefined {
+	const width = Number(/viewBox="0 0 (\d+) /.exec(svg)?.[1]) * 4
+	const pixels = new Uint8ClampedArray(width * width * 4)
+	for (let pixel = 0; pixel < pixels.length; pixel += 4) pixels.set([197, 199, 216, 255], pixel)
+	const path = /stroke="#05080d" d="([^"]+)"/.exec(svg)?.[1] ?? ""
+	let x = 0
+	let y = 0
+	for (const command of path.matchAll(/(M|m|h)([\d.]+)(?: ([\d.]+))?/g)) {
+		const length = Number(command[2]) * 4
+		if (command[1] === "M") {
+			x = length
+			y = Math.floor(Number(command[3])) * 4
+		} else if (command[1] === "m") x += length
+		else {
+			for (let row = y; row < y + 4; row++)
+				for (let col = x; col < x + length; col++) pixels.set([5, 8, 13, 255], (row * width + col) * 4)
+			x += length
+		}
+	}
+	return jsQR(pixels, width, width)?.data
+}
 
 function controls() {
 	hooks.cursor = 0
@@ -86,30 +108,19 @@ describe("TeamQr", () => {
 		expect(html).toContain("size-56 overflow-hidden rounded-md")
 		expect(html).not.toContain(team.passwordHash)
 
-		const width = Number(/viewBox="0 0 (\d+) /.exec(svg)?.[1]) * 4
-		const pixels = new Uint8ClampedArray(width * width * 4)
-		for (let pixel = 0; pixel < pixels.length; pixel += 4) pixels.set([197, 199, 216, 255], pixel)
-		const path = /stroke="#05080d" d="([^"]+)"/.exec(svg)?.[1] ?? ""
-		let x = 0
-		let y = 0
-		for (const command of path.matchAll(/(M|m|h)([\d.]+)(?: ([\d.]+))?/g)) {
-			const length = Number(command[2]) * 4
-			if (command[1] === "M") {
-				x = length
-				y = Math.floor(Number(command[3])) * 4
-			} else if (command[1] === "m") x += length
-			else {
-				for (let row = y; row < y + 4; row++)
-					for (let col = x; col < x + length; col++) pixels.set([5, 8, 13, 255], (row * width + col) * 4)
-				x += length
-			}
-		}
-		const decoded = jsQR(pixels, width, width)?.data
+		const decoded = decodeQrSvg(svg)
 		expect(decoded).toBe(element.props.url)
 		const join = new URL(decoded ?? "")
 		expect(join.origin).toBe(`${protocol}://game.example:3000`)
 		expect(join.pathname).toMatch(/^\/join\//)
 		expect(await verifyJoinToken(decodeURIComponent(join.pathname.slice("/join/".length)))).toEqual(team)
+	})
+
+	it("renders an SVG that decodes to the registration URL", async () => {
+		vi.mocked(headers).mockResolvedValue(new Headers({ host: "game.example:3000", "x-forwarded-proto": "https" }))
+		const qr = await registrationQr()
+		expect(qr.url).toBe("https://game.example:3000/register")
+		expect(decodeQrSvg(qr.svg)).toBe("https://game.example:3000/register")
 	})
 
 	it("uses http when the forwarded protocol is absent", async () => {

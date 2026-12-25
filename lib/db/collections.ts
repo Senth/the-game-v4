@@ -7,9 +7,11 @@ export class NotFoundError extends Error {
 	name = "NotFoundError"
 }
 
+export type StoredSeason = Season & { pendingStructure?: PendingStructure; registrationRevision?: number }
+
 export function collectionsOf(db: Db) {
 	return {
-		seasons: db.collection<Season & { pendingStructure?: PendingStructure }>("seasons"),
+		seasons: db.collection<StoredSeason>("seasons"),
 		teams: db.collection<Team>("teams"),
 		admins: db.collection<Admin>("admins"),
 		phones: db.collection<Phone>("phones"),

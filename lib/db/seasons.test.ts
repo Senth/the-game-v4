@@ -737,7 +737,12 @@ describe("resetSeason", () => {
 		const otherTeam = await played(other._id)
 
 		expect((await resetSeason(season._id, now)).sort()).toEqual([first._id, second._id].sort())
-		expect(await getSeason(season._id)).toStrictEqual({ ...season, ...empty, registrationOpen: true })
+		expect(await getSeason(season._id)).toStrictEqual({
+			...season,
+			...empty,
+			registrationOpen: true,
+			registrationRevision: 1,
+		})
 		for (const { _id, name, passwordHash, seasonId } of [first, second]) {
 			expect(await getTeam(_id)).toStrictEqual({
 				_id,
@@ -777,7 +782,7 @@ describe("resetSeason", () => {
 		const team = await played(season._id)
 
 		await expect(resetSeason(season._id, now)).rejects.toThrow('Registration is already open for "Open season"')
-		expect(await getSeason(season._id)).toEqual({ ...season, registrationOpen: true })
+		expect(await getSeason(season._id)).toEqual({ ...season, registrationOpen: true, registrationRevision: 1 })
 		expect(await getTeam(team._id)).toEqual(team)
 	})
 
@@ -816,7 +821,7 @@ describe("resetSeason", () => {
 		await setRegistrationOpen(season._id, true, start)
 		const other = await createSeason(seasonInput())
 		const updateMany = Collection.prototype.updateMany
-		let opening: Promise<PromiseSettledResult<void>[]> | undefined
+		let opening: Promise<PromiseSettledResult<number>[]> | undefined
 		const write = vi.spyOn(Collection.prototype, "updateMany").mockImplementationOnce(async function (
 			this: Collection,
 			...args

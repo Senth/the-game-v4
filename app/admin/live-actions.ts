@@ -65,17 +65,21 @@ export async function endSeason(seasonId: string): Promise<ActionResult> {
 	})
 }
 
-export async function setSeasonRegistration(seasonId: string, open: boolean): Promise<ActionResult> {
+export async function setSeasonRegistration(
+	seasonId: string,
+	open: boolean,
+): Promise<{ ok: true; registrationRevision: number } | Extract<ActionResult, { ok: false }>> {
 	await requireAdmin()
 	const now = new Date()
+	let registrationRevision: number
 	try {
-		await setRegistrationOpen(id.parse(seasonId), z.boolean().parse(open), now)
+		registrationRevision = await setRegistrationOpen(id.parse(seasonId), z.boolean().parse(open), now)
 	} catch (error) {
 		return actionFailure(error, now)
 	}
 	publish(seasonChannel(seasonId))
 	publish(boardChannel)
-	return { ok: true }
+	return { ok: true, registrationRevision }
 }
 
 export async function resetSeasonAction(seasonId: string): Promise<ActionResult> {
