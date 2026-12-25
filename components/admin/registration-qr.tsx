@@ -18,9 +18,31 @@ type Registration = {
 	qr: Qr
 }
 
+type RegistrationView = Registration["registrationSnapshot"] & {
+	dialogOpen: boolean
+	dialogVersion: number
+	error: string | null
+}
+
+function applySnapshot(current: RegistrationView, snapshot: Registration["registrationSnapshot"]): RegistrationView {
+	if (snapshot.registrationRevision <= current.registrationRevision) return current
+	if (snapshot.registrationOpen === current.registrationOpen) return { ...current, ...snapshot }
+	return { ...current, ...snapshot, dialogVersion: current.dialogVersion + 1, error: null }
+}
+
 const linkClass = outlineClass.replace("text-ink", "text-link")
 
-function FullScreenQr({ qr, title, onClose }: { qr: Qr; title: string; onClose: () => void }) {
+function FullScreenQr({
+	qr,
+	title,
+	onDismiss,
+	onClose,
+}: {
+	qr: Qr
+	title: string
+	onDismiss: () => void
+	onClose: () => void
+}) {
 	const dialog = useRef<HTMLDialogElement>(null)
 	const headingId = useId()
 	const { copied, copyFailed, copy } = useCopyLink(qr.url)
@@ -35,6 +57,10 @@ function FullScreenQr({ qr, title, onClose }: { qr: Qr; title: string; onClose: 
 			ref={dialog}
 			aria-labelledby={headingId}
 			className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overscroll-contain bg-z0 text-ink"
+			onCancel={(event) => {
+				event.preventDefault()
+				onDismiss()
+			}}
 			onClose={onClose}
 		>
 			<div className="grid min-h-full grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_1fr_auto_auto_auto_1fr_auto] items-center px-4 pb-5 text-center lg:grid-cols-[auto_minmax(0,var(--container-md))] lg:grid-rows-[1fr_auto_auto_auto_auto_1fr] lg:justify-center lg:gap-x-12 lg:px-12 lg:pb-0 lg:text-left xl:gap-x-20">
@@ -44,7 +70,7 @@ function FullScreenQr({ qr, title, onClose }: { qr: Qr; title: string; onClose: 
 				<button
 					type="button"
 					className={`${linkClass} col-start-2 row-start-1 mt-1 min-w-11 border-transparent lg:absolute lg:right-8 lg:top-6 lg:mt-0 lg:border-z2 lg:text-ink`}
-					onClick={() => dialog.current?.close()}
+					onClick={onDismiss}
 				>
 					Close
 				</button>
@@ -85,16 +111,20 @@ function FullScreenQr({ qr, title, onClose }: { qr: Qr; title: string; onClose: 
 }
 
 function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: Registration) {
-	const [view, setView] = useState({ ...registrationSnapshot, dialogOpen: false })
+	const [view, setView] = useState<RegistrationView>({
+		...registrationSnapshot,
+		dialogOpen: false,
+		dialogVersion: 0,
+		error: null,
+	})
 	const [pending, setPending] = useState(false)
-	const [error, setError] = useState<string | null>(null)
 	const opening = useRef(false)
 	const wasDialogOpen = useRef(false)
 	const trigger = useRef<HTMLButtonElement>(null)
-	const { dialogOpen, registrationOpen, registrationRevision } = view
+	const { dialogOpen, dialogVersion, error, registrationOpen, registrationRevision } = view
 
 	if (registrationSnapshot.registrationRevision > registrationRevision) {
-		setView({ ...registrationSnapshot, dialogOpen })
+		setView((current) => applySnapshot(current, registrationSnapshot))
 	}
 
 	useEffect(() => {
@@ -102,9 +132,17 @@ function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: R
 		wasDialogOpen.current = dialogOpen
 	}, [dialogOpen])
 
-	function dismiss(wasRegistrationOpen: boolean) {
+	function dismiss(expectedVersion?: number) {
 		setView((current) =>
-			current.registrationOpen === wasRegistrationOpen ? { ...current, dialogOpen: false } : current,
+			expectedVersion === undefined || current.dialogVersion === expectedVersion
+				? { ...current, dialogOpen: false, error: null }
+				: current,
+		)
+	}
+
+	function setPromptError(error: string | null) {
+		setView((current) =>
+			current.dialogOpen && current.dialogVersion === dialogVersion ? { ...current, error } : current,
 		)
 	}
 
@@ -112,19 +150,16 @@ function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: R
 		if (opening.current) return
 		opening.current = true
 		setPending(true)
-		setError(null)
+		setPromptError(null)
 		try {
 			const result = await setSeasonRegistration(seasonId, true)
 			if (result.ok) {
-				setView((current) => ({
-					...(result.registrationRevision > current.registrationRevision
-						? { registrationOpen: true, registrationRevision: result.registrationRevision }
-						: current),
-					dialogOpen: true,
-				}))
-			} else setError(result.error)
+				setView((current) =>
+					applySnapshot(current, { registrationOpen: true, registrationRevision: result.registrationRevision }),
+				)
+			} else setPromptError(result.error)
 		} catch {
-			setError("Not saved, retry")
+			setPromptError("Not saved, retry")
 		} finally {
 			opening.current = false
 			setPending(false)
@@ -138,10 +173,11 @@ function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: R
 				type="button"
 				className={`${outlineClass} mt-3 inline-flex w-full items-center justify-center gap-2 border-z2 lg:mt-0 lg:w-auto`}
 				aria-haspopup="dialog"
-				onClick={() => {
-					setError(null)
-					setView((current) => ({ ...current, dialogOpen: true }))
-				}}
+				onClick={() =>
+					setView((current) =>
+						current.dialogOpen ? current : { ...current, dialogOpen: true, dialogVersion: current.dialogVersion + 1 },
+					)
+				}
 			>
 				<svg
 					aria-hidden="true"
@@ -159,6 +195,7 @@ function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: R
 				Show registration QR
 			</button>
 			<ConfirmDialog
+				key={dialogVersion}
 				open={dialogOpen && !registrationOpen}
 				title="Registration is closed"
 				body={`Open it so new teams can join ${title}.`}
@@ -168,9 +205,18 @@ function RegistrationQrControls({ seasonId, title, registrationSnapshot, qr }: R
 				pending={pending}
 				error={error}
 				onConfirm={openRegistration}
-				onClose={() => dismiss(false)}
+				onDismiss={() => dismiss()}
+				onClose={() => dismiss(dialogVersion)}
 			/>
-			{dialogOpen && registrationOpen && <FullScreenQr qr={qr} title={title} onClose={() => dismiss(true)} />}
+			{dialogOpen && registrationOpen && (
+				<FullScreenQr
+					key={dialogVersion}
+					qr={qr}
+					title={title}
+					onDismiss={() => dismiss()}
+					onClose={() => dismiss(dialogVersion)}
+				/>
+			)}
 		</>
 	)
 }
@@ -182,6 +228,12 @@ export function RegistrationQr({
 	...registration
 }: Registration & Pick<Season, "start" | "end"> & { now: number }) {
 	const currentNow = useSeasonClock(now, start, end)
-	if (seasonStatus({ start, end }, new Date(currentNow)) === "ended") return null
+	const endTime = end?.getTime()
+	const [endedWindow, setEndedWindow] = useState<{ seasonId: string; endTime: number | undefined }>()
+	if (endedWindow?.seasonId === registration.seasonId && endedWindow.endTime === endTime) return null
+	if (seasonStatus({ start, end }, new Date(currentNow)) === "ended") {
+		setEndedWindow({ seasonId: registration.seasonId, endTime })
+		return null
+	}
 	return <RegistrationQrControls key={registration.seasonId} {...registration} />
 }

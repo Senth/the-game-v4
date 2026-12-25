@@ -53,13 +53,19 @@ const props = {
 }
 const openSnapshot = { registrationOpen: true, registrationRevision: 0 }
 const closedSnapshot = { registrationOpen: false, registrationRevision: 0 }
-const opened = { ok: true, registrationRevision: 2 } as const
+const opened: { ok: true; registrationRevision: number } = { ok: true, registrationRevision: 2 }
 
-function render(registrationSnapshot = openSnapshot) {
+type SeasonWindow = Pick<Parameters<typeof RegistrationQr>[0], "start" | "end" | "now">
+
+function renderPage(registrationSnapshot = openSnapshot, seasonWindow: SeasonWindow = props) {
 	hooks.stateIndex = 0
 	hooks.refIndex = 0
 	hooks.effectIndex = 0
-	const controls = RegistrationQr({ ...props, registrationSnapshot })
+	return RegistrationQr({ ...props, ...seasonWindow, registrationSnapshot })
+}
+
+function render(registrationSnapshot = openSnapshot, seasonWindow?: SeasonWindow) {
+	const controls = renderPage(registrationSnapshot, seasonWindow)
 	if (!controls) throw new Error("Missing QR controls")
 	const [trigger, confirm, qr] = controls.type(controls.props).props.children
 	for (const effect of hooks.effects.splice(0)) effect()
@@ -170,6 +176,87 @@ it("keeps a post-open closed snapshot that arrives before the open action reply"
 	expect(confirm.props.open).toBe(true)
 })
 
+it("keeps the QR dismissed while applying a late successful reply", async () => {
+	const request = Promise.withResolvers<typeof opened>()
+	vi.mocked(setSeasonRegistration).mockReturnValueOnce(request.promise)
+	render(closedSnapshot).trigger.props.onClick()
+	const opening = render(closedSnapshot).confirm.props.onConfirm()
+
+	const openWhilePending = { registrationOpen: true, registrationRevision: 1 }
+	render(openWhilePending)
+	render(openWhilePending).qr.props.onClose()
+	request.resolve({ ok: true, registrationRevision: 3 })
+	await opening
+
+	const delayedClose = { registrationOpen: false, registrationRevision: 2 }
+	const { trigger, confirm, qr } = render(delayedClose)
+	expect(qr).toBe(false)
+	expect(confirm.props.open).toBe(false)
+	trigger.props.onClick()
+	expect(render(delayedClose).qr).toBeTruthy()
+})
+
+it("clears the old prompt error when external opens and closes replace the prompt", async () => {
+	vi.mocked(setSeasonRegistration).mockResolvedValueOnce({ ok: false, error: "Another season is open." })
+	render(closedSnapshot).trigger.props.onClick()
+	await render(closedSnapshot).confirm.props.onConfirm()
+	expect(render(closedSnapshot).confirm.props.error).toBe("Another season is open.")
+
+	const openedElsewhere = { registrationOpen: true, registrationRevision: 1 }
+	render(openedElsewhere)
+	expect(render(openedElsewhere).qr).toBeTruthy()
+	const closedElsewhere = { registrationOpen: false, registrationRevision: 2 }
+	render(closedElsewhere)
+	expect(render(closedElsewhere).confirm.props).toMatchObject({ open: true, error: null })
+})
+
+it.each([
+	{ failure: "refused", retap: false },
+	{ failure: "thrown", retap: true },
+])("drops a late $failure reply in a replacement prompt (re-tap: $retap)", async ({ failure, retap }) => {
+	const request = Promise.withResolvers<Awaited<ReturnType<typeof setSeasonRegistration>>>()
+	vi.mocked(setSeasonRegistration).mockReturnValueOnce(request.promise)
+	render(closedSnapshot).trigger.props.onClick()
+	const opening = render(closedSnapshot).confirm.props.onConfirm()
+
+	const openedElsewhere = { registrationOpen: true, registrationRevision: 1 }
+	render(openedElsewhere)
+	if (retap) render(openedElsewhere).qr.props.onClose()
+	const closedElsewhere = { registrationOpen: false, registrationRevision: 2 }
+	render(closedElsewhere)
+	if (retap) render(closedElsewhere).trigger.props.onClick()
+	if (failure === "refused") request.resolve({ ok: false, error: "Another season is open." })
+	else request.reject(new Error("offline"))
+	await opening
+
+	expect(render(closedElsewhere).confirm.props).toMatchObject({ open: true, pending: false, error: null })
+})
+
+it("ignores an old prompt's close event after a QR handoff creates a replacement prompt", () => {
+	render(closedSnapshot).trigger.props.onClick()
+	const firstPrompt = render(closedSnapshot).confirm
+	render({ registrationOpen: true, registrationRevision: 1 })
+	const closedElsewhere = { registrationOpen: false, registrationRevision: 2 }
+	render(closedElsewhere)
+	expect(render(closedElsewhere).confirm.props.open).toBe(true)
+	firstPrompt.props.onClose()
+	expect(render(closedElsewhere).confirm.props.open).toBe(true)
+})
+
+it.each(["Cancel", "Escape"])("honors prompt %s before an open snapshot without a native close event", (action) => {
+	render(closedSnapshot).trigger.props.onClick()
+	const { confirm } = render(closedSnapshot)
+	const dialog = confirm.type(confirm.props)
+	dialog.props.ref.current = { close: vi.fn() }
+	if (action === "Cancel") dialog.props.children[3].props.children[0].props.onClick()
+	else dialog.props.onCancel?.({ preventDefault: vi.fn() })
+	hooks.effects.length = 0
+
+	const openedElsewhere = { registrationOpen: true, registrationRevision: 1 }
+	render(openedElsewhere)
+	expect(render(openedElsewhere).qr).toBe(false)
+})
+
 it.each([
 	{ refused: 'Registration is already open for "Another Hunt".', thrown: false },
 	{ refused: "Not saved, retry", thrown: true },
@@ -216,12 +303,10 @@ it.each(["Escape", "Close"])("dismisses the fullscreen dialog with %s and restor
 	trigger.props.onClick()
 	const { qr } = render()
 	const dialog = qr.type(qr.props)
-	const close = vi.fn(dialog.props.onClose)
-	dialog.props.ref.current = { close, showModal: vi.fn() }
+	dialog.props.ref.current = { close: vi.fn(), showModal: vi.fn() }
 	for (const effect of hooks.effects.splice(0)) effect()
 	if (action === "Close") dialog.props.children.props.children[1].props.onClick()
-	else dialog.props.onClose()
-	expect(close).toHaveBeenCalledTimes(action === "Close" ? 1 : 0)
+	else dialog.props.onCancel?.({ preventDefault: vi.fn() })
 	expect(render().qr).toBe(false)
 	expect(focus).toHaveBeenCalledOnce()
 })
@@ -235,4 +320,22 @@ it("renders nothing for a season that has ended", () => {
 			end: new Date(props.now),
 		}),
 	).toBeNull()
+})
+
+it("stays hidden after season end despite a late reply and a pre-end open snapshot", async () => {
+	const request = Promise.withResolvers<typeof opened>()
+	vi.mocked(setSeasonRegistration).mockReturnValueOnce(request.promise)
+	const start = new Date(props.now - 60_000)
+	const end = new Date(props.now)
+	const beforeEnd = { start, end, now: props.now - 1 }
+	render(closedSnapshot, beforeEnd).trigger.props.onClick()
+	const opening = render(closedSnapshot, beforeEnd).confirm.props.onConfirm()
+
+	expect(renderPage(closedSnapshot, { start, end, now: props.now })).toBeNull()
+	request.resolve(opened)
+	await opening
+
+	const delayedOpen = { registrationOpen: true, registrationRevision: opened.registrationRevision }
+	expect(renderPage(delayedOpen, beforeEnd)).toBeNull()
+	expect(renderPage(delayedOpen, { start, end: new Date(props.now + 60_000), now: props.now })).not.toBeNull()
 })

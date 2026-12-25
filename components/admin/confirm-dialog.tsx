@@ -24,6 +24,7 @@ export function ConfirmDialog({
 	error,
 	result,
 	onConfirm,
+	onDismiss,
 	onClose,
 }: {
 	open: boolean
@@ -38,6 +39,7 @@ export function ConfirmDialog({
 	error?: string | null
 	result?: { label: string; href: string }
 	onConfirm: () => void
+	onDismiss?: () => void
 	onClose: () => void
 }) {
 	const dialog = useRef<HTMLDialogElement>(null)
@@ -60,7 +62,14 @@ export function ConfirmDialog({
 			aria-labelledby={titleId}
 			aria-describedby={bodyId}
 			className="m-auto w-[calc(100%-var(--spacing)*12)] max-w-sm rounded-md bg-z1 p-5 text-ink backdrop:bg-z0/60"
-			onCancel={pending ? (event) => event.preventDefault() : undefined}
+			onCancel={
+				pending || onDismiss
+					? (event) => {
+							event.preventDefault()
+							if (!pending) onDismiss?.()
+						}
+					: undefined
+			}
 			onClose={onClose}
 		>
 			<h2 id={titleId} className="font-head text-lg text-head">
@@ -80,7 +89,7 @@ export function ConfirmDialog({
 					type="button"
 					className={`${outlineClass} border-z2`}
 					disabled={pending}
-					onClick={() => dialog.current?.close()}
+					onClick={onDismiss ?? (() => dialog.current?.close())}
 				>
 					{cancelLabel}
 				</button>
