@@ -11,7 +11,7 @@ type LifecycleView = {
 				band: "under-24-hours" | "under-7-days" | "7-days-or-more"
 				text: string | null
 		  }
-		| { kind: "score"; text: string; place: string; teamCount: number }
+		| { kind: "score"; text: string; place: string; outOf: string }
 		| null
 	helper: string | null
 }
@@ -39,7 +39,12 @@ export function lifecycleView(game: Exclude<PlayerGame, { lifecycleState: "runni
 		case "ended":
 			return {
 				sentence: game.lifecycleState === "completed" ? "You solved every quest." : "Time's up.",
-				value: { kind: "score", text: `${game.score}p`, place: ordinal(game.rank), teamCount: game.teamCount },
+				value: {
+					kind: "score",
+					text: `${game.score}p`,
+					place: ordinal(game.rank),
+					outOf: `of ${game.teamCount}${game.final ? "" : " so far"}`,
+				},
 				helper: null,
 			}
 	}

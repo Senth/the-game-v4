@@ -259,6 +259,23 @@ describe("LifecycleScreen", () => {
 		},
 	)
 
+	it("marks a place that can still change as so far", () => {
+		const html = render({
+			lifecycleState: "completed",
+			teamId: "team",
+			finishers: [],
+			score: 40,
+			rank: 4,
+			teamCount: 6,
+			final: false,
+			end: null,
+		})
+		expect(html).toContain(
+			'font-cond text-3xl font-bold text-head">4th <span class="text-lg font-medium text-muted">of 6 so far</span>',
+		)
+		expect(html).not.toContain("to finish")
+	})
+
 	it.each([day, 7 * day])("reserves a blank date slot at %i ms until mount, then uses phone locale", (distance) => {
 		const start = new Date(now.getTime() + distance)
 		const format = vi.spyOn(Date.prototype, "toLocaleString").mockReturnValue("Phone-local date")

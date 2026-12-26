@@ -72,7 +72,7 @@ describe("lifecycleView", () => {
 			),
 		).toEqual({
 			sentence: "You solved every quest.",
-			value: { kind: "score", text: `${score}p`, place: "1st", teamCount: 10 },
+			value: { kind: "score", text: `${score}p`, place: "1st", outOf: "of 10 so far" },
 			helper: null,
 		})
 	})
@@ -94,7 +94,7 @@ describe("lifecycleView", () => {
 			),
 		).toEqual({
 			sentence: "Time's up.",
-			value: { kind: "score", text: `${score}p`, place: "7th", teamCount: 10 },
+			value: { kind: "score", text: `${score}p`, place: "7th", outOf: "of 10" },
 			helper: null,
 		})
 	})
@@ -109,7 +109,7 @@ describe("lifecycleView", () => {
 			kind: "score",
 			text: "100p",
 			place: "2nd",
-			teamCount: 10,
+			outOf: "of 10",
 		})
 	})
 

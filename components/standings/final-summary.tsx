@@ -15,7 +15,8 @@ export function FinalSummary({
 				<p className="shrink-0 text-2xl font-bold text-head">{you.score}p</p>
 			</div>
 			<p className="mt-1 text-xs text-muted">
-				{ordinal(you.rank)} of {you.teamCount} · {you.solved} / {you.total} quests
+				{ordinal(you.rank)} of {you.teamCount}
+				{!standings.final && " so far"} · {you.solved} / {you.total} quests
 			</p>
 		</section>
 	)
