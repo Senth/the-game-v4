@@ -186,6 +186,8 @@ describe("loadGame", () => {
 				score: team.score,
 				rank: 7,
 				teamCount: 10,
+				final: true,
+				end: season.end,
 			})
 			expect(JSON.stringify(game)).not.toContain("secret-")
 		} finally {

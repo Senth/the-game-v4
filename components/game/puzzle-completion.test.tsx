@@ -143,7 +143,16 @@ it("subscribes only on current map quests, scopes quest changes and clears posit
 	render()
 	expect(hooks.scope).toBe("next-map")
 	expect(render().props).toHaveProperty("positions", undefined)
-	hooks.game = { lifecycleState: "completed", teamId: base.teamId, score: 50, rank: 1, teamCount: 10, finishers: [] }
+	hooks.game = {
+		lifecycleState: "completed",
+		teamId: base.teamId,
+		score: 50,
+		rank: 1,
+		teamCount: 10,
+		final: false,
+		end: null,
+		finishers: [],
+	}
 	render()
 	expect(hooks.channels).toEqual([])
 	expect(hooks.scope).toBeUndefined()
@@ -161,7 +170,16 @@ it.each(["next", "completed"])("holds a teammate's solved picture for 1.5 second
 	render()
 	hooks.game =
 		destination === "completed"
-			? { lifecycleState: "completed", teamId: team._id, score: 140, rank: 1, teamCount: 10, finishers: [] }
+			? {
+					lifecycleState: "completed",
+					teamId: team._id,
+					score: 140,
+					rank: 1,
+					teamCount: 10,
+					final: false,
+					end: null,
+					finishers: [],
+				}
 			: { ...base, quest: nextQuest }
 	expect(render().props.quest?.id).toBe(base.quest?.id)
 	const cleanup = hooks.effect?.()
@@ -185,7 +203,16 @@ it.each(["next", "completed"])("holds a teammate's location arrival for 1.5 seco
 	render()
 	hooks.game =
 		destination === "completed"
-			? { lifecycleState: "completed", teamId: team._id, score: 140, rank: 1, teamCount: 10, finishers: [] }
+			? {
+					lifecycleState: "completed",
+					teamId: team._id,
+					score: 140,
+					rank: 1,
+					teamCount: 10,
+					final: false,
+					end: null,
+					finishers: [],
+				}
 			: { ...base, quest: nextQuest }
 	vi.mocked(getSolvedLocation).mockResolvedValue({ pointsEarned: 12 })
 	expect(render().props.quest?.id).toBe(initial.quest?.id)

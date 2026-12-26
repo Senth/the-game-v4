@@ -4,7 +4,13 @@ import { useEffect, useRef, useState, useTransition } from "react"
 import type { LifecycleState } from "@/lib/domain/game"
 import { endRefreshDelay } from "./end-refresh"
 
-type ClockState = { lifecycleState: LifecycleState; start?: Date; end?: Date | null }
+type ClockState = { lifecycleState: LifecycleState; start?: Date; end?: Date | null; final?: boolean }
+
+function refreshTime({ lifecycleState, start, end, final }: ClockState): number | null {
+	if (lifecycleState === "countdown") return start?.getTime() ?? null
+	if (lifecycleState === "running" || (lifecycleState === "completed" && !final)) return end?.getTime() ?? null
+	return null
+}
 
 export function useGameClock<T extends ClockState>(
 	game: T,
@@ -20,12 +26,7 @@ export function useGameClock<T extends ClockState>(
 		const timer = setInterval(() => setNow(new Date(initialNow + performance.now() - clockStartedAt.current)), 1000)
 		return () => clearInterval(timer)
 	}, [initialNow])
-	const refreshAt =
-		game.lifecycleState === "countdown"
-			? (game.start?.getTime() ?? null)
-			: game.lifecycleState === "running"
-				? (game.end?.getTime() ?? null)
-				: null
+	const refreshAt = refreshTime(game)
 	useEffect(() => {
 		if (refreshAt === null) return
 		let cancelled = false
@@ -46,13 +47,7 @@ export function useGameClock<T extends ClockState>(
 							const next = await fetcher()
 							if (cancelled) return
 							setGame(next)
-							const nextRefreshAt =
-								next.lifecycleState === "countdown"
-									? next.start?.getTime()
-									: next.lifecycleState === "running"
-										? next.end?.getTime()
-										: null
-							if (next.lifecycleState !== game.lifecycleState || nextRefreshAt !== refreshAt) return
+							if (next.lifecycleState !== game.lifecycleState || refreshTime(next) !== refreshAt) return
 						} catch {}
 						if (!cancelled) {
 							attempt++

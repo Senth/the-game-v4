@@ -121,6 +121,36 @@ it("exposes only next open bonus to running game and board notices", () => {
 	expect(playerGame({ ...finished, finisherBonuses: [50] }, ninjas, teams, now)).toHaveProperty("nextBonus", null)
 })
 
+describe.each([
+	["playerGame", playerGame],
+	["playerStandings", playerStandings],
+] as const)("%s final place", (_name, view) => {
+	const done = teams.map((team) => ({ ...team, completed: true }))
+	const finished = { ...ninjas, completed: true }
+	const othersPlaying = teams.map((team) => (team._id === ninjas._id ? finished : { ...team, completed: false }))
+	const oneLeft = done.map((team) => (team._id === "team-lagom" ? { ...team, completed: false } : team))
+
+	it.each([
+		["others still play", end, othersPlaying, now, false],
+		["one team still plays", end, oneLeft, now, false],
+		["the last team finishes", end, done, now, true],
+		["a millisecond remains", end, othersPlaying, new Date(end.getTime() - 1), false],
+		["time is up with teams unfinished", end, othersPlaying, end, true],
+		["others still play without an end", null, othersPlaying, new Date(end.getTime() + 1), false],
+		["every team finishes without an end", null, done, now, true],
+	] as const)("gives a finished team its end and finality when %s", (_case, seasonEnd, list, at, final) => {
+		expect(view({ ...season, end: seasonEnd }, finished, [...list], at)).toMatchObject({
+			lifecycleState: "completed",
+			final,
+			end: seasonEnd,
+		})
+	})
+
+	it("is always final for an ended team", () => {
+		expect(view(season, ninjas, teams, end)).toMatchObject({ lifecycleState: "ended", final: true, end })
+	})
+})
+
 describe("playerGame", () => {
 	it.each(["reachedAt", "last-solve", "season-start"] as const)("uses %s for drop timing", (source) => {
 		const reachedAt = new Date(now.getTime() - 600_000)
@@ -238,6 +268,8 @@ describe("playerGame", () => {
 			score: ninjas.score,
 			rank: 7,
 			teamCount: 10,
+			final: false,
+			end,
 		})
 		expect(playerGame(season, team, teams, new Date(end.getTime() + 1))).toEqual({
 			lifecycleState: "completed",
@@ -246,6 +278,8 @@ describe("playerGame", () => {
 			score: ninjas.score,
 			rank: 7,
 			teamCount: 10,
+			final: true,
+			end,
 		})
 	})
 
@@ -257,6 +291,8 @@ describe("playerGame", () => {
 			score: ninjas.score,
 			rank: 7,
 			teamCount: 10,
+			final: true,
+			end,
 		})
 	})
 
@@ -423,7 +459,6 @@ describe("playerStandings", () => {
 			expect(standings.rows).toHaveLength(10)
 			expect(JSON.stringify(standings)).not.toContain("current")
 			expect(standings).not.toHaveProperty("start")
-			expect(standings).not.toHaveProperty("end")
 		},
 	)
 

@@ -95,8 +95,26 @@ describe("LifecycleScreen", () => {
 			teamName: "Ninjas",
 			phones: [{ name: "Quiet Fox", you: true }],
 		},
-		{ lifecycleState: "completed", teamId: "team", finishers: [], score: 120, rank: 1, teamCount: 10 },
-		{ lifecycleState: "ended", teamId: "team", finishers: [], score: 64, rank: 7, teamCount: 10 },
+		{
+			lifecycleState: "completed",
+			teamId: "team",
+			finishers: [],
+			score: 120,
+			rank: 1,
+			teamCount: 10,
+			final: false,
+			end: null,
+		},
+		{
+			lifecycleState: "ended",
+			teamId: "team",
+			finishers: [],
+			score: 64,
+			rank: 7,
+			teamCount: 10,
+			final: true,
+			end: null,
+		},
 	])("keeps $lifecycleState previews inert even with a QR slot", (game) => {
 		const html = render(game, { qr: <div>Test QR slot</div>, preview: true })
 		expect(html).not.toContain("Test QR slot")
@@ -132,13 +150,31 @@ describe("LifecycleScreen", () => {
 			true,
 		],
 		[
-			{ lifecycleState: "completed", teamId: "team", finishers: [], score: 120, rank: 1, teamCount: 10 },
+			{
+				lifecycleState: "completed",
+				teamId: "team",
+				finishers: [],
+				score: 120,
+				rank: 1,
+				teamCount: 10,
+				final: false,
+				end: null,
+			},
 			"You solved every quest.",
 			"120p",
 			false,
 		],
 		[
-			{ lifecycleState: "ended", teamId: "team", finishers: [], score: 64, rank: 7, teamCount: 10 },
+			{
+				lifecycleState: "ended",
+				teamId: "team",
+				finishers: [],
+				score: 64,
+				rank: 7,
+				teamCount: 10,
+				final: true,
+				end: null,
+			},
 			"Time&#x27;s up.",
 			"64p",
 			false,
@@ -202,7 +238,16 @@ describe("LifecycleScreen", () => {
 				[2, "2nd"],
 				[7, "7th"],
 			] as const) {
-				const html = render({ lifecycleState, teamId: "team", finishers: [], score: 64, rank, teamCount: 10 })
+				const html = render({
+					lifecycleState,
+					teamId: "team",
+					finishers: [],
+					score: 64,
+					rank,
+					teamCount: 10,
+					final: true,
+					end: null,
+				})
 				expect(html).toContain(
 					`font-cond text-3xl font-bold text-head">${place} <span class="text-lg font-medium text-muted">of 10</span>`,
 				)

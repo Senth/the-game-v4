@@ -8,6 +8,7 @@ import {
 	type PuzzleAssets,
 	paceFromCounts,
 	paceLabel,
+	placesFinal,
 	playerView,
 	questCounts,
 	type RailArc,
@@ -56,6 +57,8 @@ export type PlayerGame =
 			score: number
 			rank: number
 			teamCount: number
+			final: boolean
+			end: Date | null
 	  }
 
 export type PlayerStandings =
@@ -73,6 +76,8 @@ export type PlayerStandings =
 			you: { name: string; score: number; solved: number; total: number; rank: number; teamCount: number }
 			rows: StandingsRow[]
 			finishers: PlayerFinisher[]
+			final: boolean
+			end: Date | null
 	  }
 
 export type PublicBoard =
@@ -115,7 +120,7 @@ export function playerGame(
 		| null
 		| undefined,
 	team: Pick<Team, "_id" | "name" | "questOrder" | "questIndex" | "score" | "completed" | "progress" | "reachedAt">,
-	teams: Pick<Team, "_id" | "name" | "score" | "progress">[],
+	teams: Pick<Team, "_id" | "name" | "score" | "progress" | "completed">[],
 	now: Date,
 	puzzleAssets?: PuzzleAssets,
 	phones: Phone[] = [],
@@ -134,6 +139,8 @@ export function playerGame(
 			score: team.score,
 			rank: rankTeams(teams).find((candidate) => candidate._id === team._id)?.rank ?? 1,
 			teamCount: teams.length,
+			final: placesFinal(season, teams, now),
+			end: season.end,
 		}
 	}
 	const current = currentQuest(season, team)
@@ -159,7 +166,7 @@ export function playerGame(
 export function playerStandings(
 	season: Pick<Season, "start" | "end" | "arcs" | "finishers"> | null | undefined,
 	team: Pick<Team, "_id" | "name" | "questOrder" | "questIndex" | "score" | "completed" | "progress">,
-	teams: Pick<Team, "_id" | "name" | "score" | "progress" | "questOrder" | "questIndex">[],
+	teams: Pick<Team, "_id" | "name" | "score" | "progress" | "questOrder" | "questIndex" | "completed">[],
 	now: Date,
 ): PlayerStandings {
 	const state = lifecycleState(season ?? null, team, now)
@@ -174,5 +181,7 @@ export function playerStandings(
 		you: { ...you, rank: rows.find((row) => row.you)?.rank ?? 1, teamCount: rows.length },
 		rows,
 		finishers,
+		final: placesFinal(season, teams, now),
+		end: season.end,
 	}
 }
