@@ -40,23 +40,38 @@ it.each([0, 50])("flags %i-point finishers in ranking rows, but keeps strip bonu
 })
 
 it.each([
-	[1, 50, "First"],
-	[2, 20, "2nd"],
-	[3, 0, "3rd"],
-] as const)("shows positive finish %i bonus below completed score, preserving points rank", (place, points, label) => {
+	[1, 50, "First to finish · +50p"],
+	[2, 100, "2nd to finish · +100p"],
+	[4, 0, "4th to finish"],
+] as const)("shows finish %i with %ip bonus above the completed sentence", (place, points, line) => {
 	const season = { ...fixture.season, finishers: [{ teamId: team._id, place, points, at: now }] }
-	for (const ended of [false, true]) {
-		const game = playerGame(season, { ...team, completed: !ended }, fixture.teams, ended ? end : now)
-		if (game.lifecycleState !== "completed" && game.lifecycleState !== "ended") throw new Error(game.lifecycleState)
-		const html = renderToStaticMarkup(<LifecycleScreen game={game} now={now} />)
-		expect(html.includes(`${label} to finish · +${points}p`)).toBe(points > 0 && !ended)
-		expect(html.includes('aria-label="Finished,')).toBe(points > 0 && !ended)
-		expect(html).toContain("of 10")
-		if (points > 0 && !ended) {
-			expect(html.indexOf(`${team.score}p`)).toBeLessThan(html.indexOf(`${label} to finish`))
-			expect(html.indexOf(`${label} to finish`)).toBeLessThan(html.indexOf("of 10"))
-		}
+	const completed = { ...team, completed: true }
+	const game = playerGame(season, completed, fixture.teams, now)
+	if (game.lifecycleState !== "completed") throw new Error(game.lifecycleState)
+	for (const html of [
+		renderToStaticMarkup(<LifecycleScreen game={game} now={now} />),
+		renderToStaticMarkup(<TeamPreview season={season} team={completed} teams={fixture.teams} now={now.getTime()} />),
+	]) {
+		expect(html).toContain(`${line}</p>`)
+		expect(html).toContain("text-xl font-bold text-pace-ok")
+		expect(html).not.toContain("+0p")
+		const order = [line, "You solved every quest.", `${team.score}p</p>`, "of 10 so far", "Standings ›"].map((text) =>
+			html.indexOf(text),
+		)
+		expect(order).not.toContain(-1)
+		expect(order).toEqual(order.toSorted((a, b) => a - b))
 	}
+})
+
+it("shows no finish line or so far when time ran out", () => {
+	const season = { ...fixture.season, finishers: [{ teamId: team._id, place: 1, points: 50, at: now }] }
+	const game = playerGame(season, team, fixture.teams, end)
+	if (game.lifecycleState !== "ended") throw new Error(game.lifecycleState)
+	const html = renderToStaticMarkup(<LifecycleScreen game={game} now={end} />)
+	expect(html).toContain("Time&#x27;s up.")
+	expect(html).toContain("of 10</span>")
+	expect(html).not.toContain("to finish")
+	expect(html).not.toContain("so far")
 })
 
 it.each([0, 50])("inserts only positive %i-point M4 bonus between arcs and removed quests", (points) => {

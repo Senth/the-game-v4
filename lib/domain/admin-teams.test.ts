@@ -100,7 +100,7 @@ describe("adminTeamRows", () => {
 		expect({ season, teams }).toEqual(original)
 	})
 
-	it("ranks 1, 2, 2, 4 and orders tied teams by latest solve before name", () => {
+	it("ranks 1, 2, 3, 4 and splits equal scores by last solve before name", () => {
 		const teams = [
 			team({ _id: "last", score: -5 }),
 			team({
@@ -115,7 +115,7 @@ describe("adminTeamRows", () => {
 		expect(adminTeamRows(season, teams, now).map(({ id, rank }) => ({ id, rank }))).toEqual([
 			{ id: "first", rank: 1 },
 			{ id: "early", rank: 2 },
-			{ id: "late", rank: 2 },
+			{ id: "late", rank: 3 },
 			{ id: "last", rank: 4 },
 		])
 	})

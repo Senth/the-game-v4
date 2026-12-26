@@ -57,9 +57,7 @@ export function LifecycleScreen({
 	const view = lifecycleView(game, now)
 	const value = view.value
 	const finisher =
-		game.lifecycleState === "completed"
-			? game.finishers.find((entry) => entry.teamId === game.teamId && entry.points > 0)
-			: null
+		game.lifecycleState === "completed" ? game.finishers.find((entry) => entry.teamId === game.teamId) : null
 	let text = value?.text
 	if (mounted && value?.kind === "countdown" && value.band !== "under-24-hours") {
 		text = value.date.toLocaleString(undefined, {
@@ -74,21 +72,22 @@ export function LifecycleScreen({
 		<main className={`flex ${preview ? "h-full" : "min-h-dvh"} flex-col px-4`}>
 			<div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">
 				<div className="text-center">
+					{finisher && (
+						<p className="mb-4 flex items-center justify-center gap-2 font-cond text-xl font-bold text-pace-ok">
+							<FinishFlag points={finisher.points} className="h-5 w-5" />
+							{finisher.place === 1 ? "First" : ordinal(finisher.place)} to finish
+							{finisher.points > 0 && ` · +${finisher.points}p`}
+						</p>
+					)}
 					<h1 className="font-head text-2xl font-medium text-head text-balance">{view.sentence}</h1>
 					{value && (
 						<p className="mt-3 min-h-18 font-cond text-7xl font-bold text-ink tabular-nums text-balance">{text}</p>
 					)}
 					{view.helper && <p className="mt-3 font-cond text-sm text-muted">{view.helper}</p>}
-					{finisher && (
-						<p className="mt-3 flex items-center justify-center gap-1 font-cond text-sm text-pace-ok">
-							<FinishFlag points={finisher.points} />
-							{finisher.place === 1 ? "First" : ordinal(finisher.place)} to finish · +{finisher.points}p
-						</p>
-					)}
 					{value?.kind === "score" && (
 						<>
 							<p className="mt-3 font-cond text-3xl font-bold text-head">
-								{value.place} <span className="text-lg font-medium text-muted">of {value.teamCount}</span>
+								{value.place} <span className="text-lg font-medium text-muted">{value.outOf}</span>
 							</p>
 							{preview ? (
 								<span className="mt-3 inline-flex h-11 items-center px-3 font-cond text-link">Standings ›</span>

@@ -57,32 +57,59 @@ describe("lifecycleView", () => {
 
 	it.each([120, 0, -5])("shows completed copy and %ip with place", (score) => {
 		expect(
-			lifecycleView({ lifecycleState: "completed", teamId: "team", finishers: [], score, rank: 1, teamCount: 10 }, now),
+			lifecycleView(
+				{
+					lifecycleState: "completed",
+					teamId: "team",
+					finishers: [],
+					score,
+					rank: 1,
+					teamCount: 10,
+					final: false,
+					end: null,
+				},
+				now,
+			),
 		).toEqual({
 			sentence: "You solved every quest.",
-			value: { kind: "score", text: `${score}p`, place: "1st", teamCount: 10 },
+			value: { kind: "score", text: `${score}p`, place: "1st", outOf: "of 10 so far" },
 			helper: null,
 		})
 	})
 
 	it.each([64, 0, -5])("shows ended copy and %ip with place", (score) => {
 		expect(
-			lifecycleView({ lifecycleState: "ended", teamId: "team", finishers: [], score, rank: 7, teamCount: 10 }, now),
+			lifecycleView(
+				{
+					lifecycleState: "ended",
+					teamId: "team",
+					finishers: [],
+					score,
+					rank: 7,
+					teamCount: 10,
+					final: true,
+					end: null,
+				},
+				now,
+			),
 		).toEqual({
 			sentence: "Time's up.",
-			value: { kind: "score", text: `${score}p`, place: "7th", teamCount: 10 },
+			value: { kind: "score", text: `${score}p`, place: "7th", outOf: "of 10" },
 			helper: null,
 		})
 	})
 
 	it.each(["completed", "ended"] as const)("shows shared second place without a tie label for %s", (lifecycleState) => {
 		expect(
-			lifecycleView({ lifecycleState, teamId: "team", finishers: [], score: 100, rank: 2, teamCount: 10 }, now).value,
+			lifecycleView(
+				{ lifecycleState, teamId: "team", finishers: [], score: 100, rank: 2, teamCount: 10, final: true, end: null },
+				now,
+			).value,
 		).toEqual({
 			kind: "score",
 			text: "100p",
 			place: "2nd",
-			teamCount: 10,
+			outOf: "of 10",
 		})
 	})
 

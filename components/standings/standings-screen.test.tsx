@@ -139,7 +139,7 @@ describe("StandingsScreen", () => {
 			const html = render(standings)
 			expect(html).toContain("‹ Back</a>")
 			expect(html).toContain(state === "completed" ? "You solved every quest." : "Time&#x27;s up.")
-			expect(html).toContain("7th of 10 · 5 / 14 quests")
+			expect(html).toContain(`7th of 10${state === "completed" ? " so far" : ""} · 5 / 14 quests`)
 			expect(html).toContain('text-2xl font-bold text-head">64p')
 			expect(html).not.toContain("bg-time")
 			expect(html).not.toContain("aria-current")
@@ -204,6 +204,21 @@ describe("StandingsScreen", () => {
 		expect(getStandings).toHaveBeenCalledOnce()
 		expect(render()).toContain("Time&#x27;s up.")
 		expect(render()).toContain("‹ Back</a>")
+	})
+
+	it("refetches finished standings once at the end boundary without an event", async () => {
+		const season = { ...fixture.season, end: new Date(now.getTime() + 1000) }
+		const finished = { ...team, completed: true }
+		const final = playerStandings(season, finished, fixture.teams, season.end)
+		vi.mocked(getStandings).mockResolvedValue(final)
+		mount(playerStandings(season, finished, fixture.teams, now))
+		await vi.advanceTimersByTimeAsync(999)
+		expect(getStandings).not.toHaveBeenCalled()
+		await vi.advanceTimersByTimeAsync(1)
+		expect(hooks.state).toEqual(final)
+		expect(render()).toContain("7th of 10 · 5 / 14 quests")
+		await vi.advanceTimersByTimeAsync(60_000)
+		expect(getStandings).toHaveBeenCalledOnce()
 	})
 
 	it.each(["waiting", "countdown"] as const)("replaces the route when live standings become %s", (lifecycleState) => {

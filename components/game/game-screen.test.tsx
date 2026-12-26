@@ -105,7 +105,16 @@ describe("GameScreen", () => {
 		const html = renderToStaticMarkup(
 			<GameScreen
 				{...props}
-				initial={{ lifecycleState: "completed", teamId: team._id, finishers: [], score: 99, rank: 3, teamCount: 10 }}
+				initial={{
+					lifecycleState: "completed",
+					teamId: team._id,
+					finishers: [],
+					score: 99,
+					rank: 3,
+					teamCount: 10,
+					final: false,
+					end: null,
+				}}
 			/>,
 		)
 		expect(html).toContain("You solved every quest.")
@@ -175,8 +184,26 @@ describe("GameScreen", () => {
 
 	it.each<PlayerGame>([
 		game,
-		{ lifecycleState: "completed", teamId: team._id, finishers: [], score: 120, rank: 1, teamCount: 10 },
-		{ lifecycleState: "ended", teamId: team._id, finishers: [], score: 64, rank: 7, teamCount: 10 },
+		{
+			lifecycleState: "completed",
+			teamId: team._id,
+			finishers: [],
+			score: 120,
+			rank: 1,
+			teamCount: 10,
+			final: false,
+			end: null,
+		},
+		{
+			lifecycleState: "ended",
+			teamId: team._id,
+			finishers: [],
+			score: 64,
+			rank: 7,
+			teamCount: 10,
+			final: true,
+			end: null,
+		},
 	])("omits join links from $lifecycleState markup even with a QR slot", (initial) => {
 		const html = renderToStaticMarkup(<GameScreen {...props} initial={initial} qr={<div>/join/token</div>} />)
 		expect(html).not.toContain("/join/")
@@ -223,8 +250,26 @@ describe("player home route", () => {
 	})
 
 	it.each<PlayerGame>([
-		{ lifecycleState: "completed", teamId: team._id, finishers: [], score: 120, rank: 1, teamCount: 10 },
-		{ lifecycleState: "ended", teamId: team._id, finishers: [], score: 64, rank: 7, teamCount: 10 },
+		{
+			lifecycleState: "completed",
+			teamId: team._id,
+			finishers: [],
+			score: 120,
+			rank: 1,
+			teamCount: 10,
+			final: false,
+			end: null,
+		},
+		{
+			lifecycleState: "ended",
+			teamId: team._id,
+			finishers: [],
+			score: 64,
+			rank: 7,
+			teamCount: 10,
+			final: true,
+			end: null,
+		},
 	])("does not create a QR slot for $lifecycleState server responses", async (initial) => {
 		vi.mocked(requireTeam).mockResolvedValue({ ...team, passwordHash: "x" })
 		vi.mocked(getGame).mockResolvedValue(initial)

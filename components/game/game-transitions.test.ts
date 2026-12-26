@@ -102,8 +102,26 @@ describe("gameTransitions", () => {
 	})
 
 	it.each<PlayerGame>([
-		{ lifecycleState: "ended", teamId: "team", finishers: [], score: 64, rank: 7, teamCount: 10 },
-		{ lifecycleState: "completed", teamId: "team", finishers: [], score: 64, rank: 7, teamCount: 10 },
+		{
+			lifecycleState: "ended",
+			teamId: "team",
+			finishers: [],
+			score: 64,
+			rank: 7,
+			teamCount: 10,
+			final: true,
+			end: null,
+		},
+		{
+			lifecycleState: "completed",
+			teamId: "team",
+			finishers: [],
+			score: 64,
+			rank: 7,
+			teamCount: 10,
+			final: false,
+			end: null,
+		},
 		{ ...running, quest: null },
 	])("clears the input when running quest disappears: $lifecycleState", (next) => {
 		expect(gameTransitions(running, next).questChanged).toBe(true)

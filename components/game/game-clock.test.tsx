@@ -49,10 +49,20 @@ const running: PlayerGame = {
 	strip: [],
 	quest: null,
 }
-const ended: PlayerGame = { lifecycleState: "ended", teamId: "team", finishers: [], score: 42, rank: 7, teamCount: 10 }
+const ended: PlayerGame = {
+	lifecycleState: "ended",
+	teamId: "team",
+	finishers: [],
+	score: 42,
+	rank: 7,
+	teamCount: 10,
+	final: true,
+	end: running.end,
+}
+const completed: PlayerGame = { ...ended, lifecycleState: "completed", final: false }
 let cleanups: (() => void)[] = []
 
-function mount(initial = running) {
+function mount(initial: PlayerGame = running) {
 	renderToStaticMarkup(<GameScreen initial={initial} initialNow={initialNow} channels={[]} />)
 	cleanups = hooks.effects.map((effect) => effect()).filter((cleanup): cleanup is () => void => !!cleanup)
 }
@@ -134,6 +144,46 @@ describe("game clock effects", () => {
 			expect(getGame).toHaveBeenCalledTimes(3)
 		},
 	)
+
+	it("refetches a finished game once at the end and stops when the place is final", async () => {
+		const final = { ...completed, final: true }
+		vi.mocked(getGame).mockResolvedValue(final)
+		mount(completed)
+		await vi.advanceTimersByTimeAsync(999)
+		expect(getGame).not.toHaveBeenCalled()
+		await vi.advanceTimersByTimeAsync(1)
+		expect(hooks.setGame).toHaveBeenCalledExactlyOnceWith(final)
+		await vi.advanceTimersByTimeAsync(60_000)
+		expect(getGame).toHaveBeenCalledOnce()
+		expect(vi.getTimerCount()).toBe(1)
+	})
+
+	it.each(["failed", "still-open"])("retries a %s finished refresh with backoff until final", async (result) => {
+		const boundary = { ...completed, end: new Date(initialNow) }
+		const final = { ...boundary, final: true }
+		if (result === "failed") vi.mocked(getGame).mockRejectedValueOnce(new Error("Offline"))
+		else vi.mocked(getGame).mockResolvedValueOnce(boundary)
+		vi.mocked(getGame).mockResolvedValueOnce(boundary).mockResolvedValue(final)
+		mount(boundary)
+		await vi.advanceTimersByTimeAsync(0)
+		expect(getGame).toHaveBeenCalledTimes(1)
+		await vi.advanceTimersByTimeAsync(999)
+		expect(getGame).toHaveBeenCalledTimes(1)
+		await vi.advanceTimersByTimeAsync(1)
+		expect(getGame).toHaveBeenCalledTimes(2)
+		await vi.advanceTimersByTimeAsync(1999)
+		expect(getGame).toHaveBeenCalledTimes(2)
+		await vi.advanceTimersByTimeAsync(1)
+		expect(hooks.setGame).toHaveBeenLastCalledWith(final)
+		await vi.advanceTimersByTimeAsync(60_000)
+		expect(getGame).toHaveBeenCalledTimes(3)
+	})
+
+	it.each([{ final: true }, { end: null }])("schedules no finished refresh with %j", async (patch) => {
+		mount({ ...completed, ...patch })
+		await vi.advanceTimersByTimeAsync(60_000)
+		expect(getGame).not.toHaveBeenCalled()
+	})
 
 	it("flips a countdown mounted three seconds before start into running without reload", async () => {
 		const countdown: PlayerGame = {
