@@ -119,7 +119,8 @@ export function rankTeams<T extends RankableTeam>(teams: T[]): (T & { rank: numb
 	const ranked: (T & { rank: number })[] = []
 	for (const [index, team] of sorted.entries()) {
 		const previous = ranked[index - 1]
-		ranked.push({ ...team, rank: previous && previous.score === team.score ? previous.rank : index + 1 })
+		const level = previous && previous.score === team.score && lastSolve(previous) === lastSolve(team)
+		ranked.push({ ...team, rank: level ? previous.rank : index + 1 })
 	}
 	return ranked
 }

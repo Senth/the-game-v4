@@ -384,7 +384,34 @@ describe("rankTeams and standingsStrip", () => {
 		you,
 	})
 
-	it("shares ranks on equal score, earliest last solve first, then unsolved teams by name", () => {
+	it("ranks six teams on equal score by last solve", () => {
+		const minutes = [40, 10, 60, 30, 50, 20]
+		const tied = minutes.map((minute) => team(`At ${minute}`, 40, [5, minute]))
+		expect(rankTeams(tied).map(({ name, rank }) => [rank, name])).toEqual([
+			[1, "At 10"],
+			[2, "At 20"],
+			[3, "At 30"],
+			[4, "At 40"],
+			[5, "At 50"],
+			[6, "At 60"],
+		])
+	})
+
+	it("shares a rank on equal score and last solve, then skips one", () => {
+		const tied = [team("Third", 40, [20]), team("Second", 40, [5, 10]), team("First", 40, [10])]
+		expect(rankTeams(tied).map(({ name, rank }) => [rank, name])).toEqual([
+			[1, "First"],
+			[1, "Second"],
+			[3, "Third"],
+		])
+	})
+
+	it("shares #1 between six teams without points or solves", () => {
+		const unsolved = ["A", "B", "C", "D", "E", "F"].map((name) => team(name, 0))
+		expect(rankTeams(unsolved).map(({ rank }) => rank)).toEqual([1, 1, 1, 1, 1, 1])
+	})
+
+	it("splits equal scores by last solve and shares ranks between unsolved teams by name", () => {
 		const { frozen, original } = frozenCopy([
 			team("Zeta", 0),
 			team("Late", 90, [10, 50]),
@@ -396,7 +423,7 @@ describe("rankTeams and standingsStrip", () => {
 		expect(rankTeams(frozen).map(({ name, rank }) => [rank, name])).toEqual([
 			[1, "Top"],
 			[2, "Early"],
-			[2, "Late"],
+			[3, "Late"],
 			[4, "Low"],
 			[5, "Alpha"],
 			[5, "Zeta"],
@@ -431,13 +458,18 @@ describe("rankTeams and standingsStrip", () => {
 		])
 	})
 
+	it("shows the leader and you at #2 when level on points but slower", () => {
+		const level = [team("First", 100, [10]), team("Second", 100, [20]), team("Third", 90, [5])]
+		expect(standingsStrip(level, "second")).toEqual([row(1, "First", 100), row(2, "Second", 100, true)])
+	})
+
 	it("shows only you when tied for #1", () => {
-		const tied = [team("First", 100, [10]), team("Second", 100, [20]), team("Third", 90, [5])]
+		const tied = [team("First", 100, [10]), team("Second", 100, [10]), team("Third", 90, [5])]
 		expect(standingsStrip(tied, "second")).toEqual([row(1, "Second", 100, true)])
 	})
 
 	it("uses shared ranks for ties below #1", () => {
-		const tied = [team("Top", 100, [1]), team("Ahead", 80, [10]), team("Mine", 80, [20]), team("Last", 70, [5])]
+		const tied = [team("Top", 100, [1]), team("Ahead", 80, [10]), team("Mine", 80, [10]), team("Last", 70, [5])]
 		expect(standingsStrip(tied, "mine")).toEqual([row(1, "Top", 100), row(2, "Ahead", 80), row(2, "Mine", 80, true)])
 		expect(standingsStrip(tied, "last")).toEqual([
 			row(1, "Top", 100),
@@ -468,7 +500,7 @@ describe("rankTeams and standingsStrip", () => {
 		expect(rows.map(({ rank, name }) => [rank, name])).toEqual([
 			[1, "Top"],
 			[2, "Early"],
-			[2, "Mine"],
+			[3, "Mine"],
 			[4, "Last"],
 		])
 		expect(rows.map(({ solved, total }) => [solved, total])).toEqual([

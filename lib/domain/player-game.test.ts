@@ -274,11 +274,14 @@ describe("playerGame", () => {
 		expect(JSON.stringify(playerGame(secretSeason, ninjas, teams, now))).toContain("Start from the bottom.")
 	})
 
-	it.each(["completed", "ended"] as const)("uses shared rank and counts every team when %s", (state) => {
-		const team = { ...ninjas, completed: state === "completed" }
-		const tied = teams.map((other) => (other._id === "team-lagom" ? { ...other, score: team.score } : other))
-		expect(playerGame(season, team, tied, end)).toMatchObject({ lifecycleState: state, rank: 6, teamCount: 10 })
-	})
+	it.each(["completed", "ended"] as const)(
+		"ranks below a faster team on equal score and counts every team when %s",
+		(state) => {
+			const team = { ...ninjas, completed: state === "completed" }
+			const level = teams.map((other) => (other.name === "Kodknäckarna" ? { ...other, score: team.score } : other))
+			expect(playerGame(season, team, level, end)).toMatchObject({ lifecycleState: state, rank: 8, teamCount: 10 })
+		},
+	)
 })
 
 describe("publicBoard", () => {
@@ -434,14 +437,14 @@ describe("playerStandings", () => {
 		expect(JSON.stringify(standings)).not.toContain("current")
 	})
 
-	it("uses shared rank, counts every team and preserves each team's own quest counts", () => {
-		const tied = teams.map((other) =>
+	it("ranks above a slower team on equal score, counts every team and preserves each team's own quest counts", () => {
+		const level = teams.map((other) =>
 			other._id === "team-lagom" ? { ...other, score: ninjas.score, questOrder: other.questOrder.slice(0, 6) } : other,
 		)
-		const standings = playerStandings(season, ninjas, tied, end)
+		const standings = playerStandings(season, ninjas, level, end)
 		if (standings.lifecycleState !== "ended") throw new Error(standings.lifecycleState)
 		expect(standings.you).toMatchObject({ rank: 6, teamCount: 10, solved: 5, total: 14 })
-		expect(standings.rows.find((row) => row.id === "team-lagom")).toMatchObject({ rank: 6, solved: 6, total: 6 })
+		expect(standings.rows.find((row) => row.id === "team-lagom")).toMatchObject({ rank: 7, solved: 6, total: 6 })
 	})
 
 	it("keeps null end and empty order counts while running", () => {
