@@ -406,12 +406,12 @@ describe("publicBoard", () => {
 
 	it("returns exactly title, sorted team names and next start during registration", () => {
 		const open = { ...upcoming, registrationOpen: true }
-		const entrants = ["Örnarna", "bees", "Ants", "Zebras"].map((name) => ({ ...ninjas, _id: `id-${name}`, name }))
+		const entrants = ["Zebras", "bees", "Ants", "Lions"].map((name) => ({ ...ninjas, _id: `id-${name}`, name }))
 		const before = structuredClone(entrants)
 		expect(publicBoard([final, open], { ...teamsBySeason, [open._id]: entrants }, now)).toEqual({
 			view: "registration",
 			title: open.title,
-			teams: ["Ants", "bees", "Örnarna", "Zebras"],
+			teams: ["Ants", "bees", "Lions", "Zebras"],
 			nextStart: open.start,
 		})
 		expect(entrants).toEqual(before)

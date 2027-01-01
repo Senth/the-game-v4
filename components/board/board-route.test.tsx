@@ -31,11 +31,15 @@ describe("board route and action", () => {
 		vi.setSystemTime(now)
 		vi.mocked(loadBoard).mockResolvedValue(board)
 		vi.mocked(registrationQr).mockResolvedValue(qr)
-		const page = await Board()
+		const request = Promise.withResolvers<void>()
+		vi.mocked(connection).mockReturnValueOnce(request.promise)
+		const pending = Board()
+		await vi.advanceTimersByTimeAsync(0)
 		expect(connection).toHaveBeenCalledOnce()
-		expect(vi.mocked(connection).mock.invocationCallOrder[0]).toBeLessThan(
-			vi.mocked(loadBoard).mock.invocationCallOrder[0] as number,
-		)
+		expect(loadBoard).not.toHaveBeenCalled()
+		expect(registrationQr).not.toHaveBeenCalled()
+		request.resolve()
+		const page = await pending
 		expect(page.type).toBe(BoardScreen)
 		expect(page.props).toEqual({ initial: board, initialNow: now.getTime(), channels: ["board"], qr })
 		expect(requireTeam).not.toHaveBeenCalled()
