@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
 		serverActions: { bodySizeLimit: "51mb" },
 		proxyClientMaxBodySize: "51mb",
 	},
+	redirects: () => [{ source: "/tv", destination: "/board", permanent: false }],
 }
 
 export default nextConfig

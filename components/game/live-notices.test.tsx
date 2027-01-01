@@ -61,7 +61,9 @@ it.each([50, 0])("reserves %i-point board notice space between title and capped 
 		{ [fixture.season._id]: fixture.teams.map((entry) => ({ ...entry, passwordHash: "test" })) },
 		now,
 	)
-	const html = renderToStaticMarkup(<BoardScreen {...props} initial={board} />)
+	const html = renderToStaticMarkup(
+		<BoardScreen {...props} initial={board} qr={{ url: "https://game.example/register", svg: "<svg/>" }} />,
+	)
 	expect(useFinisherNotices).toHaveBeenCalledWith([], fixture.season.start?.toISOString())
 	expect(html.indexOf("</h1>")).toBeLessThan(html.indexOf("Rävarna finished 1st"))
 	expect(html.indexOf("Rävarna finished 1st")).toBeLessThan(html.indexOf("<ol"))

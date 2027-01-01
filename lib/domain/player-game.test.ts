@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { buildFixture } from "@/scripts/fixture"
 import { withSecrets } from "@/test/secrets"
-import { standingsRows } from "./game"
+import { finalUntil, standingsRows } from "./game"
 import { playerGame, playerStandings, publicBoard } from "./player-game"
 import type { Phone } from "./schemas"
 
@@ -328,7 +328,12 @@ describe("publicBoard", () => {
 		start: new Date(start.getTime() - 1),
 		end: now,
 	}
-	const upcoming = { ...secretSeason, _id: "upcoming", start: new Date(end.getTime() + 1) }
+	const upcoming = {
+		...secretSeason,
+		_id: "upcoming",
+		start: new Date(end.getTime() + 1),
+		registrationOpen: false,
+	}
 	const teamsBySeason = { [season._id]: teams, [final._id]: [ninjas] }
 
 	it("shows running instead of final, selecting latest running start and only its teams", () => {
@@ -375,12 +380,23 @@ describe("publicBoard", () => {
 			rows: standingsRows(final, [ninjas], "", false),
 			finishers: [],
 			nextStart: upcoming.start,
+			until: finalUntil(final.end),
 		})
 		expect(publicBoard([final], teamsBySeason, now)).toMatchObject({ view: "final", nextStart: null })
 	})
 
+	it("returns idle at until, keeping the next start", () => {
+		const until = finalUntil(final.end)
+		const next = { ...upcoming, start: new Date(until.getTime() + 1), end: null }
+		expect(publicBoard([final, next], teamsBySeason, new Date(until.getTime() - 1))).toMatchObject({
+			view: "final",
+			until,
+		})
+		expect(publicBoard([final, next], teamsBySeason, until)).toEqual({ view: "idle", nextStart: next.start })
+	})
+
 	it("returns idle when nothing started and empty rows for a season without teams", () => {
-		expect(publicBoard([upcoming, { ...secretSeason, start: null, end: null }], teamsBySeason, now)).toEqual({
+		expect(publicBoard([upcoming, { ...upcoming, start: null, end: null }], teamsBySeason, now)).toEqual({
 			view: "idle",
 			nextStart: upcoming.start,
 		})
@@ -388,10 +404,34 @@ describe("publicBoard", () => {
 		expect(publicBoard([secretSeason], {}, now)).toMatchObject({ view: "running", rows: [] })
 	})
 
-	it.each(["running", "final", "idle"] as const)(
+	it("returns exactly title, sorted team names and next start during registration", () => {
+		const open = { ...upcoming, registrationOpen: true }
+		const entrants = ["Zebras", "bees", "Ants", "Lions"].map((name) => ({ ...ninjas, _id: `id-${name}`, name }))
+		const before = structuredClone(entrants)
+		expect(publicBoard([final, open], { ...teamsBySeason, [open._id]: entrants }, now)).toEqual({
+			view: "registration",
+			title: open.title,
+			teams: ["Ants", "bees", "Lions", "Zebras"],
+			nextStart: open.start,
+		})
+		expect(entrants).toEqual(before)
+		expect(publicBoard([{ ...open, start: null, end: null }], {}, now)).toEqual({
+			view: "registration",
+			title: open.title,
+			teams: [],
+			nextStart: null,
+		})
+	})
+
+	it.each(["running", "registration", "final", "idle"] as const)(
 		"keeps %s JSON public, without team tint or current segments, and inputs unchanged",
 		(view) => {
-			const seasons = view === "running" ? [secretSeason] : view === "final" ? [final, upcoming] : [upcoming]
+			const seasons = {
+				running: [secretSeason],
+				registration: [final, { ...upcoming, _id: season._id, registrationOpen: true }],
+				final: [final, upcoming],
+				idle: [upcoming],
+			}[view]
 			const before = structuredClone({ seasons, teamsBySeason, now })
 			const board = publicBoard(seasons, teamsBySeason, now)
 			expect(board.view).toBe(view)
@@ -409,7 +449,7 @@ describe("publicBoard", () => {
 				expect(json).not.toContain(field)
 			for (const team of teams)
 				for (const entry of team.progress) for (const hint of entry.hintsRevealed) expect(json).not.toContain(hint.text)
-			if (board.view !== "idle") {
+			if (board.view === "running" || board.view === "final") {
 				expect(board.rows.every((row) => row.you === false)).toBe(true)
 				expect(board.rows.length).toBeGreaterThan(0)
 			}

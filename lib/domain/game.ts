@@ -250,22 +250,25 @@ export const hasEnded = (season: Pick<Season, "end">, now: Date) => season.end !
 export const placesFinal = (season: Pick<Season, "end">, teams: Pick<Team, "completed">[], now: Date) =>
 	hasEnded(season, now) || teams.every((team) => team.completed)
 
-export function boardSeasons<T extends Pick<Season, "start" | "end">>(
+export const finalUntil = (end: Date) => new Date(end.getTime() + 7 * 24 * 60 * 60 * 1000)
+
+export function boardSeasons<T extends Pick<Season, "start" | "end" | "registrationOpen">>(
 	seasons: T[],
 	now: Date,
-): { running: T | null; final: T | null; nextStart: Date | null } {
+): { running: T | null; registration: T | null; final: T | null; nextStart: Date | null } {
 	let running: T | null = null
 	let final: T | null = null
 	let nextStart: Date | null = null
 	for (const season of seasons) {
 		if (season.start && season.start > now && (!nextStart || season.start < nextStart)) nextStart = season.start
 		if (hasEnded(season, now)) {
-			if (!final?.end || (season.end && season.end > final.end)) final = season
+			if (season.end && now < finalUntil(season.end) && (!final?.end || season.end > final.end)) final = season
 		} else if (season.start && season.start <= now && (!running?.start || season.start > running.start)) {
 			running = season
 		}
 	}
-	return { running, final, nextStart }
+	const registration = running ? null : registrationSeason(seasons, now)
+	return { running, registration, final: running || registration ? null : final, nextStart }
 }
 
 export type LifecycleState = "waiting" | "countdown" | "running" | "completed" | "ended"

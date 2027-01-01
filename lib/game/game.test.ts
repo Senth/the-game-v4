@@ -265,6 +265,24 @@ describe("loadBoard", () => {
 		},
 	)
 
+	it("reads teams only for the season with registration open, ahead of a recent final", async () => {
+		const { seasons } = await collections()
+		await seasons.updateOne({ _id: upcoming._id }, { $set: { end: null, registrationOpen: true } })
+		await createTeam({ ...team, _id: "board-entrant", name: "Entrants", seasonId: upcoming._id })
+		try {
+			const read = vi.mocked(listTeams).mockClear()
+			expect(await loadBoard(boardSeason.end)).toEqual({
+				view: "registration",
+				title: upcoming.title,
+				teams: ["Entrants"],
+				nextStart: upcoming.start,
+			})
+			expect(read).toHaveBeenCalledExactlyOnceWith(upcoming._id)
+		} finally {
+			await seasons.updateOne({ _id: upcoming._id }, { $set: { end: upcoming.end, registrationOpen: false } })
+		}
+	})
+
 	it("does not read teams when idle", async () => {
 		const read = vi.mocked(listTeams).mockClear()
 		expect(await loadBoard(new Date((season.start as Date).getTime() - 1))).toEqual({
