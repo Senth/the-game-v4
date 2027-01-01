@@ -2,6 +2,7 @@ import { arrivalTime, nextOpenBonus, type PlayerFinisher, playerFinishers } from
 import {
 	boardSeasons,
 	currentQuest,
+	finalUntil,
 	lifecycleState,
 	type PaceBand,
 	type PlayerQuest,
@@ -91,27 +92,37 @@ export type PublicBoard =
 			nextBonus: ReturnType<typeof nextOpenBonus>
 			nextStart: Date | null
 	  }
-	| { view: "final"; title: string; rows: StandingsRow[]; finishers: PlayerFinisher[]; nextStart: Date | null }
+	| {
+			view: "final"
+			title: string
+			rows: StandingsRow[]
+			finishers: PlayerFinisher[]
+			nextStart: Date | null
+			until: Date
+	  }
 	| { view: "idle"; nextStart: Date | null }
 
 export function publicBoard(seasons: Season[], teamsBySeason: Record<string, Team[]>, now: Date): PublicBoard {
 	const { running, final, nextStart } = boardSeasons(seasons, now)
-	const season = running ?? final
-	if (!season) return { view: "idle", nextStart }
-	const rows = standingsRows(season, teamsBySeason[season._id] ?? [], "", false)
-	const finishers = playerFinishers(season, teamsBySeason[season._id] ?? [])
+	const standings = (season: Season) => {
+		const teams = teamsBySeason[season._id] ?? []
+		return {
+			title: season.title,
+			rows: standingsRows(season, teams, "", false),
+			finishers: playerFinishers(season, teams),
+			nextStart,
+		}
+	}
 	if (running?.start)
 		return {
 			view: "running",
-			title: running.title,
+			...standings(running),
 			start: running.start,
 			end: running.end,
-			rows,
-			finishers,
-			nextStart,
 			nextBonus: nextOpenBonus(running),
 		}
-	return { view: "final", title: season.title, rows, finishers, nextStart }
+	if (final?.end) return { view: "final", ...standings(final), until: finalUntil(final.end) }
+	return { view: "idle", nextStart }
 }
 
 export function playerGame(

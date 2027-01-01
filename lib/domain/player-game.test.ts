@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { buildFixture } from "@/scripts/fixture"
 import { withSecrets } from "@/test/secrets"
-import { standingsRows } from "./game"
+import { finalUntil, standingsRows } from "./game"
 import { playerGame, playerStandings, publicBoard } from "./player-game"
 import type { Phone } from "./schemas"
 
@@ -375,8 +375,19 @@ describe("publicBoard", () => {
 			rows: standingsRows(final, [ninjas], "", false),
 			finishers: [],
 			nextStart: upcoming.start,
+			until: finalUntil(final.end),
 		})
 		expect(publicBoard([final], teamsBySeason, now)).toMatchObject({ view: "final", nextStart: null })
+	})
+
+	it("returns idle at until, keeping the next start", () => {
+		const until = finalUntil(final.end)
+		const next = { ...upcoming, start: new Date(until.getTime() + 1), end: null }
+		expect(publicBoard([final, next], teamsBySeason, new Date(until.getTime() - 1))).toMatchObject({
+			view: "final",
+			until,
+		})
+		expect(publicBoard([final, next], teamsBySeason, until)).toEqual({ view: "idle", nextStart: next.start })
 	})
 
 	it("returns idle when nothing started and empty rows for a season without teams", () => {

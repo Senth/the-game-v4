@@ -55,7 +55,15 @@ const running = publicBoard([fixture.season], { [fixture.season._id]: teams }, n
 	{ view: "running" }
 >
 const props = { initial: running, initialNow: now.getTime(), channels: ["board"] }
-const final: PublicBoard = { view: "final", title: running.title, rows: running.rows, finishers: [], nextStart: null }
+const until = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
+const final: PublicBoard = {
+	view: "final",
+	title: running.title,
+	rows: running.rows,
+	finishers: [],
+	nextStart: null,
+	until,
+}
 const rowsFor = (count: number) =>
 	Array.from({ length: count }, (_, index) => ({
 		...(running.rows[index % running.rows.length] as (typeof running.rows)[number]),
@@ -196,13 +204,6 @@ describe("BoardScreen", () => {
 
 	it("refetches at end without an event", async () => {
 		const initial = { ...running, end: new Date(now.getTime() + 1000), nextStart: new Date(now.getTime() + 2000) }
-		const final: PublicBoard = {
-			view: "final",
-			title: running.title,
-			rows: running.rows,
-			finishers: [],
-			nextStart: null,
-		}
 		vi.mocked(getBoard).mockResolvedValue(final)
 		mount(initial)
 		await vi.advanceTimersByTimeAsync(999)
@@ -236,12 +237,9 @@ describe("BoardScreen", () => {
 		},
 	)
 
-	it.each(["final", "idle"] as const)("adapts %s nextStart to countdown clock", async (view) => {
+	it.each(["final", "idle"] as const)("refetches %s at nextStart before final expires", async (view) => {
 		const nextStart = new Date(now.getTime() + 1000)
-		const initial: PublicBoard =
-			view === "idle"
-				? { view, nextStart }
-				: { view, nextStart, rows: running.rows, title: running.title, finishers: [] }
+		const initial: PublicBoard = view === "idle" ? { view, nextStart } : { ...final, nextStart }
 		vi.mocked(getBoard).mockResolvedValue(running)
 		mount(initial)
 		expect(render(initial)).toContain(view === "idle" ? ">No game running<" : ">Final<")
@@ -251,6 +249,22 @@ describe("BoardScreen", () => {
 		expect(render()).toContain("bg-time")
 		expect(render()).not.toContain(view === "idle" ? ">No game running<" : ">Final<")
 	})
+
+	it.each([null, new Date(until.getTime() + 1000)])(
+		"replaces Final with No game running at until without an event when next start is %s",
+		async (nextStart) => {
+			const initial: PublicBoard = { ...final, nextStart }
+			vi.mocked(getBoard).mockResolvedValue({ view: "idle", nextStart })
+			mount(initial)
+			expect(render(initial)).toContain(">Final<")
+			await vi.advanceTimersByTimeAsync(until.getTime() - now.getTime() - 1)
+			expect(getBoard).not.toHaveBeenCalled()
+			await vi.advanceTimersByTimeAsync(1)
+			expect(getBoard).toHaveBeenCalledOnce()
+			expect(render()).toContain(">No game running<")
+			expect(render()).not.toContain(">Final<")
+		},
+	)
 })
 
 describe("BoardList", () => {

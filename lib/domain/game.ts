@@ -250,6 +250,8 @@ export const hasEnded = (season: Pick<Season, "end">, now: Date) => season.end !
 export const placesFinal = (season: Pick<Season, "end">, teams: Pick<Team, "completed">[], now: Date) =>
 	hasEnded(season, now) || teams.every((team) => team.completed)
 
+export const finalUntil = (end: Date) => new Date(end.getTime() + 7 * 24 * 60 * 60 * 1000)
+
 export function boardSeasons<T extends Pick<Season, "start" | "end">>(
 	seasons: T[],
 	now: Date,
@@ -260,7 +262,7 @@ export function boardSeasons<T extends Pick<Season, "start" | "end">>(
 	for (const season of seasons) {
 		if (season.start && season.start > now && (!nextStart || season.start < nextStart)) nextStart = season.start
 		if (hasEnded(season, now)) {
-			if (!final?.end || (season.end && season.end > final.end)) final = season
+			if (season.end && now < finalUntil(season.end) && (!final?.end || season.end > final.end)) final = season
 		} else if (season.start && season.start <= now && (!running?.start || season.start > running.start)) {
 			running = season
 		}

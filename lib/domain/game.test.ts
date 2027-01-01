@@ -4,6 +4,7 @@ import {
 	boardSeasons,
 	buildQuestOrder,
 	currentWorth,
+	finalUntil,
 	lifecycleState,
 	matchesAnswer,
 	ordinal,
@@ -772,6 +773,27 @@ describe("boardSeasons", () => {
 		expect(boardSeasons([later, draft, upcoming], at(0))).toEqual({ running: null, final: null, nextStart: at(10) })
 		expect(boardSeasons([draft], at(0))).toEqual({ running: null, final: null, nextStart: null })
 		expect(boardSeasons([], at(0))).toEqual({ running: null, final: null, nextStart: null })
+	})
+})
+
+describe("boardSeasons final expiry", () => {
+	const end = new Date("2026-03-14T20:00:00Z")
+	const until = new Date("2026-03-21T20:00:00Z")
+	const ended = { _id: "ended", start: new Date("2026-03-14T18:00:00Z"), end }
+
+	it("keeps final until one millisecond before 7 days and drops it at exactly 7 days", () => {
+		expect(finalUntil(end)).toEqual(until)
+		expect(boardSeasons([ended], new Date(until.getTime() - 1)).final).toBe(ended)
+		expect(boardSeasons([ended], until)).toEqual({ running: null, final: null, nextStart: null })
+	})
+
+	it("drops an old game but keeps the start of a newer upcoming one", () => {
+		const upcoming = { _id: "upcoming", start: new Date("2026-04-14T18:00:00Z"), end: null }
+		expect(boardSeasons([ended, upcoming], new Date("2026-04-01T18:00:00Z"))).toEqual({
+			running: null,
+			final: null,
+			nextStart: upcoming.start,
+		})
 	})
 })
 

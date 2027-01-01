@@ -12,14 +12,14 @@ import { BoardStage } from "./board-stage"
 import { BoardTime } from "./board-time"
 
 function boardClock(board: PublicBoard) {
-	const end = board.view === "running" ? board.end : null
+	const end = board.view === "running" ? board.end : board.view === "final" ? board.until : null
 	return {
 		board,
 		...(board.nextStart && (!end || board.nextStart < end)
 			? { lifecycleState: "countdown" as const, start: board.nextStart }
-			: board.view === "running"
-				? { lifecycleState: "running" as const, end }
-				: { lifecycleState: "waiting" as const }),
+			: board.view === "idle"
+				? { lifecycleState: "waiting" as const }
+				: { lifecycleState: "running" as const, end }),
 	}
 }
 
