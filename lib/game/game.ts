@@ -250,8 +250,8 @@ export async function loadStandings(team: Team, now = new Date()): Promise<Playe
 
 export async function loadBoard(now = new Date()): Promise<PublicBoard> {
 	const seasons = await listSeasons()
-	const { running, final } = boardSeasons(seasons, now)
-	const season = running ?? final
+	const { running, registration, final } = boardSeasons(seasons, now)
+	const season = running ?? registration ?? final
 	const teamsBySeason = season
 		? { [season._id]: await fillEmptyQuestOrders(season, await listTeams(season._id), now) }
 		: {}

@@ -8,6 +8,7 @@ import type { PublicBoard } from "@/lib/domain/player-game"
 import { useFinisherNotices } from "@/lib/events/use-finisher-notices"
 import { useLiveState } from "@/lib/events/use-live-state"
 import { BoardList } from "./board-list"
+import { BoardRegistration } from "./board-registration"
 import { BoardStage } from "./board-stage"
 import { BoardTime } from "./board-time"
 
@@ -17,7 +18,7 @@ function boardClock(board: PublicBoard) {
 		board,
 		...(board.nextStart && (!end || board.nextStart < end)
 			? { lifecycleState: "countdown" as const, start: board.nextStart }
-			: board.view === "idle"
+			: board.view === "idle" || board.view === "registration"
 				? { lifecycleState: "waiting" as const }
 				: { lifecycleState: "running" as const, end }),
 	}
@@ -29,10 +30,12 @@ export function BoardScreen({
 	initial,
 	channels,
 	initialNow,
+	qr,
 }: {
 	initial: PublicBoard
 	channels: string[]
 	initialNow: number
+	qr: { url: string; svg: string }
 }) {
 	const [board, setBoard] = useLiveState(getBoard, channels, initial)
 	const setClock = useCallback((next: ReturnType<typeof boardClock>) => setBoard(next.board), [setBoard])
@@ -47,6 +50,8 @@ export function BoardScreen({
 				<main className="flex h-full items-center justify-center">
 					<p className="font-cond text-4xl text-muted">No game running</p>
 				</main>
+			) : board.view === "registration" ? (
+				<BoardRegistration title={board.title} teams={board.teams} qr={qr} />
 			) : (
 				<main className="flex h-full flex-col px-20 pt-10 pb-10">
 					<div className="flex min-h-0 flex-1 flex-col">

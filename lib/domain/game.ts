@@ -252,10 +252,10 @@ export const placesFinal = (season: Pick<Season, "end">, teams: Pick<Team, "comp
 
 export const finalUntil = (end: Date) => new Date(end.getTime() + 7 * 24 * 60 * 60 * 1000)
 
-export function boardSeasons<T extends Pick<Season, "start" | "end">>(
+export function boardSeasons<T extends Pick<Season, "start" | "end" | "registrationOpen">>(
 	seasons: T[],
 	now: Date,
-): { running: T | null; final: T | null; nextStart: Date | null } {
+): { running: T | null; registration: T | null; final: T | null; nextStart: Date | null } {
 	let running: T | null = null
 	let final: T | null = null
 	let nextStart: Date | null = null
@@ -267,7 +267,8 @@ export function boardSeasons<T extends Pick<Season, "start" | "end">>(
 			running = season
 		}
 	}
-	return { running, final, nextStart }
+	const registration = running ? null : registrationSeason(seasons, now)
+	return { running, registration, final: running || registration ? null : final, nextStart }
 }
 
 export type LifecycleState = "waiting" | "countdown" | "running" | "completed" | "ended"

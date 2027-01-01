@@ -100,10 +100,11 @@ export type PublicBoard =
 			nextStart: Date | null
 			until: Date
 	  }
+	| { view: "registration"; title: string; teams: string[]; nextStart: Date | null }
 	| { view: "idle"; nextStart: Date | null }
 
 export function publicBoard(seasons: Season[], teamsBySeason: Record<string, Team[]>, now: Date): PublicBoard {
-	const { running, final, nextStart } = boardSeasons(seasons, now)
+	const { running, registration, final, nextStart } = boardSeasons(seasons, now)
 	const standings = (season: Season) => {
 		const teams = teamsBySeason[season._id] ?? []
 		return {
@@ -120,6 +121,13 @@ export function publicBoard(seasons: Season[], teamsBySeason: Record<string, Tea
 			start: running.start,
 			end: running.end,
 			nextBonus: nextOpenBonus(running),
+		}
+	if (registration)
+		return {
+			view: "registration",
+			title: registration.title,
+			teams: (teamsBySeason[registration._id] ?? []).map((team) => team.name).sort((a, b) => a.localeCompare(b)),
+			nextStart,
 		}
 	if (final?.end) return { view: "final", ...standings(final), until: finalUntil(final.end) }
 	return { view: "idle", nextStart }

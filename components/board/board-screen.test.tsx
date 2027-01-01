@@ -54,7 +54,12 @@ const running = publicBoard([fixture.season], { [fixture.season._id]: teams }, n
 	PublicBoard,
 	{ view: "running" }
 >
-const props = { initial: running, initialNow: now.getTime(), channels: ["board"] }
+const props = {
+	initial: running,
+	initialNow: now.getTime(),
+	channels: ["board"],
+	qr: { url: "https://game.example/register", svg: "<svg/>" },
+}
 const until = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
 const final: PublicBoard = {
 	view: "final",
@@ -265,6 +270,75 @@ describe("BoardScreen", () => {
 			expect(render()).not.toContain(">Final<")
 		},
 	)
+})
+
+describe("BoardScreen registration", () => {
+	const open = { ...fixture.season, title: "Open game", start: null, end: null, registrationOpen: true }
+	const registration = (count: number, season: typeof fixture.season = open) =>
+		publicBoard(
+			[season],
+			{
+				[season._id]: Array.from({ length: count }, (_, index) => ({
+					...(teams[0] as (typeof teams)[number]),
+					_id: `entrant-${index}`,
+					name: `Team ${String(count - index).padStart(2, "0")}`,
+				})),
+			},
+			now,
+		)
+	const items = (html: string) => Array.from(html.matchAll(/<li [^>]*>([^<]*)<\/li>/g), (match) => match[1])
+	const names = (count: number) =>
+		Array.from({ length: count }, (_, index) => `Team ${String(index + 1).padStart(2, "0")}`)
+
+	it("shows the QR, title, heading and address without count, list or actions when nobody has registered", () => {
+		const html = render(registration(0))
+		expect(html).toContain('alt="QR code to register a team"')
+		expect(html).toContain(`src="data:image/svg+xml,${encodeURIComponent("<svg/>")}"`)
+		expect(html).toContain(">Open game</p>")
+		expect(html).toContain(">Register your team</h1>")
+		expect(html).toContain(">game.example/register</p>")
+		for (const forbidden of ["https://", "registered", "<ul", "<button", "<a ", "bg-time"])
+			expect(html).not.toContain(forbidden)
+	})
+
+	it.each([
+		[1, "1 team registered", 1, names(1)],
+		[20, "20 teams registered", 10, names(20)],
+		[21, "21 teams registered", 10, [...names(19), "+2 more"]],
+	] as const)("lists %i teams alphabetically in at most 20 slots", (count, label, rows, expected) => {
+		const html = render(registration(count))
+		expect(html.replace(/<[^>]+>/g, "")).toContain(label)
+		expect(items(html)).toEqual(expected)
+		expect(html).toContain(`repeat(${rows}, 60px)`)
+		expect(html).toContain("grid-flow-col grid-cols-2")
+	})
+
+	it("truncates long names and limits the title to two lines", () => {
+		const html = render(registration(1))
+		expect(html).toMatch(/<li class="truncate /)
+		expect(html).toContain("line-clamp-2")
+	})
+
+	it.each([running, final, { view: "idle", nextStart: null } as PublicBoard])("renders no QR in $view", (board) => {
+		const html = render(board)
+		expect(html).not.toContain("<img")
+		expect(html).not.toContain("Register your team")
+	})
+
+	it("replaces the QR with the standings at the start without an event", async () => {
+		const start = new Date(now.getTime() + 1000)
+		const season = { ...open, start, end: new Date(start.getTime() + 3_600_000) }
+		const initial = registration(1, season)
+		vi.mocked(getBoard).mockResolvedValue(publicBoard([season], { [season._id]: teams }, start))
+		mount(initial)
+		expect(render(initial)).toContain("<img")
+		await vi.advanceTimersByTimeAsync(999)
+		expect(getBoard).not.toHaveBeenCalled()
+		await vi.advanceTimersByTimeAsync(1)
+		expect(getBoard).toHaveBeenCalledOnce()
+		expect(render()).toContain("bg-time")
+		expect(render()).not.toContain("<img")
+	})
 })
 
 describe("BoardList", () => {

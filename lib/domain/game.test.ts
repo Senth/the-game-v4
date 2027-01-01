@@ -746,54 +746,114 @@ describe("lifecycleState", () => {
 
 describe("boardSeasons", () => {
 	const at = (minute: number) => new Date(Date.UTC(2026, 2, 14, 18, minute))
-	const older = { _id: "older", start: at(-60), end: at(-10) }
-	const latestEnd = { _id: "latest-end", start: at(-90), end: at(0) }
-	const running = { _id: "running", start: at(-5), end: at(30) }
-	const latestStart = { _id: "latest-start", start: at(0), end: null }
-	const upcoming = { _id: "upcoming", start: at(10), end: at(40) }
-	const later = { _id: "later", start: at(20), end: at(50) }
-	const draft = { _id: "draft", start: null, end: null }
+	const older = { _id: "older", start: at(-60), end: at(-10), registrationOpen: false }
+	const latestEnd = { _id: "latest-end", start: at(-90), end: at(0), registrationOpen: false }
+	const running = { _id: "running", start: at(-5), end: at(30), registrationOpen: false }
+	const latestStart = { _id: "latest-start", start: at(0), end: null, registrationOpen: false }
+	const upcoming = { _id: "upcoming", start: at(10), end: at(40), registrationOpen: false }
+	const later = { _id: "later", start: at(20), end: at(50), registrationOpen: false }
+	const draft = { _id: "draft", start: null, end: null, registrationOpen: false }
 
 	it("picks latest running start, including exact start and null end, without changing inputs", () => {
 		const { frozen, original } = frozenCopy([running, older, latestStart, latestEnd, later, upcoming, draft])
-		expect(boardSeasons(frozen, at(0))).toEqual({ running: latestStart, final: latestEnd, nextStart: at(10) })
+		expect(boardSeasons(frozen, at(0))).toEqual({
+			running: latestStart,
+			registration: null,
+			final: null,
+			nextStart: at(10),
+		})
 		expect(frozen).toEqual(original)
 	})
 
-	it("runs until exactly end, then selects final by latest end rather than latest start", () => {
-		expect(boardSeasons([older, latestEnd], at(-1))).toEqual({ running: latestEnd, final: older, nextStart: null })
+	it("runs without a final until exactly end, then selects final by latest end rather than latest start", () => {
+		expect(boardSeasons([older, latestEnd], at(-1))).toEqual({
+			running: latestEnd,
+			registration: null,
+			final: null,
+			nextStart: null,
+		})
 		expect(boardSeasons([older, latestEnd, upcoming], at(0))).toEqual({
 			running: null,
+			registration: null,
 			final: latestEnd,
 			nextStart: upcoming.start,
 		})
 	})
 
 	it("has no running or final season when nothing started, with earliest future start or null", () => {
-		expect(boardSeasons([later, draft, upcoming], at(0))).toEqual({ running: null, final: null, nextStart: at(10) })
-		expect(boardSeasons([draft], at(0))).toEqual({ running: null, final: null, nextStart: null })
-		expect(boardSeasons([], at(0))).toEqual({ running: null, final: null, nextStart: null })
+		expect(boardSeasons([later, draft, upcoming], at(0))).toEqual({
+			running: null,
+			registration: null,
+			final: null,
+			nextStart: at(10),
+		})
+		expect(boardSeasons([draft], at(0))).toEqual({ running: null, registration: null, final: null, nextStart: null })
+		expect(boardSeasons([], at(0))).toEqual({ running: null, registration: null, final: null, nextStart: null })
 	})
 })
 
 describe("boardSeasons final expiry", () => {
 	const end = new Date("2026-03-14T20:00:00Z")
 	const until = new Date("2026-03-21T20:00:00Z")
-	const ended = { _id: "ended", start: new Date("2026-03-14T18:00:00Z"), end }
+	const ended = { _id: "ended", start: new Date("2026-03-14T18:00:00Z"), end, registrationOpen: false }
 
 	it("keeps final until one millisecond before 7 days and drops it at exactly 7 days", () => {
 		expect(finalUntil(end)).toEqual(until)
 		expect(boardSeasons([ended], new Date(until.getTime() - 1)).final).toBe(ended)
-		expect(boardSeasons([ended], until)).toEqual({ running: null, final: null, nextStart: null })
+		expect(boardSeasons([ended], until)).toEqual({ running: null, registration: null, final: null, nextStart: null })
 	})
 
 	it("drops an old game but keeps the start of a newer upcoming one", () => {
-		const upcoming = { _id: "upcoming", start: new Date("2026-04-14T18:00:00Z"), end: null }
+		const upcoming = { _id: "upcoming", start: new Date("2026-04-14T18:00:00Z"), end: null, registrationOpen: false }
 		expect(boardSeasons([ended, upcoming], new Date("2026-04-01T18:00:00Z"))).toEqual({
 			running: null,
+			registration: null,
 			final: null,
 			nextStart: upcoming.start,
 		})
+	})
+})
+
+describe("boardSeasons registration", () => {
+	const at = (minute: number) => new Date(Date.UTC(2026, 2, 14, 18, minute))
+	const open = { _id: "open", start: at(10), end: at(40), registrationOpen: true }
+	const ended = { _id: "ended", start: at(-60), end: at(-1), registrationOpen: false }
+	const running = { _id: "running", start: at(-5), end: at(5), registrationOpen: false }
+
+	it("puts running before registration, also when the running season itself is open", () => {
+		const { frozen, original } = frozenCopy([ended, open, running])
+		expect(boardSeasons(frozen, at(0))).toEqual({ running, registration: null, final: null, nextStart: at(10) })
+		expect(boardSeasons([ended, open], at(10))).toEqual({
+			running: open,
+			registration: null,
+			final: null,
+			nextStart: null,
+		})
+		expect(frozen).toEqual(original)
+	})
+
+	it("puts registration before a recent final", () => {
+		expect(boardSeasons([ended, open], at(0))).toEqual({
+			running: null,
+			registration: open,
+			final: null,
+			nextStart: at(10),
+		})
+	})
+
+	it("returns an open season without a start time", () => {
+		const draft = { ...open, start: null, end: null }
+		expect(boardSeasons([ended, draft], at(0))).toEqual({
+			running: null,
+			registration: draft,
+			final: null,
+			nextStart: null,
+		})
+	})
+
+	it("shows an ended season that kept its flag as final", () => {
+		const kept = { ...ended, registrationOpen: true }
+		expect(boardSeasons([kept], at(0))).toEqual({ running: null, registration: null, final: kept, nextStart: null })
 	})
 })
 
